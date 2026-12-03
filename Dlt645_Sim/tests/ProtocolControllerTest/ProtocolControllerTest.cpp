@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QDateTime>
 
 #include <memory>
 
@@ -6,6 +7,8 @@
 #include "Models/MeterModel.h"
 #include "Services/ProtocolParser.h"
 #include "Utils/ChecksumHelper.h"
+#include "Utils/DLT645DataHelper.h"
+#include "Utils/DLT645ValueFormatter.h"
 
 class ProtocolControllerTest : public QObject
 {
@@ -18,6 +21,10 @@ private slots:
     void acceptsConfiguredRemoteControlCredentials();
     void writesCommunicationAddressDataItem();
     void routesRequestsUsingNewAddressAfterAddressWrite();
+    void freezeRecordsSupportThirtySequences();
+    void hourlyFreezeRemainsSingleRecord();
+    void asciiParameterRoundTrip();
+    void freezeEnergyBlockParsesPayloadRateCount();
 };
 
 namespace
@@ -196,6 +203,95 @@ void ProtocolControllerTest::routesRequestsUsingNewAddressAfterAddressWrite()
                                                     QString::fromLatin1(kOperatorCode),
                                                     QString::fromLatin1(kNewAddress)));
     QCOMPARE(model->getDataValue(QStringLiteral("0x04000302")).toInt(), 9);
+}
+
+void ProtocolControllerTest::freezeRecordsSupportThirtySequences()
+{
+    MeterModel model;
+    model.initializeDefaultDataItems();
+
+    const QList<QString> record1 = model.getFreezeDataCodes(QStringLiteral("日冻结"), 1);
+    const QList<QString> record30 = model.getFreezeDataCodes(QStringLiteral("日冻结"), 30);
+    QCOMPARE(record1.size(), 12);
+    QCOMPARE(record30.size(), 12);
+    QVERIFY(record1.contains(QStringLiteral("0x05060001")));
+    QVERIFY(record30.contains(QStringLiteral("0x0506001E")));
+    QCOMPARE(model.getFreezeDataCodes(QStringLiteral("日冻结")).size(), 360);
+
+    QVERIFY(model.isDataItemSupported(QStringLiteral("0x0506011E")));
+    QVERIFY(!model.isDataItemSupported(QStringLiteral("0x0506011F")));
+
+    const QString timeValue = model.getDataValue(QStringLiteral("0x0506001E")).toString();
+    QCOMPARE(timeValue.size(), 10);
+    QVERIFY(QDateTime::fromString(timeValue, QStringLiteral("yyMMddHHmm")).isValid());
+
+    const QVariantList energyValues = model.getDataValue(QStringLiteral("0x0506011E")).toList();
+    QCOMPARE(energyValues.size(), 9);
+    double rateSum = 0.0;
+    for (int valueIndex = 1; valueIndex < energyValues.size(); ++valueIndex)
+    {
+        rateSum += energyValues.at(valueIndex).toDouble();
+    }
+    QVERIFY(qAbs(energyValues.first().toDouble() - rateSum) < 0.01);
+}
+
+void ProtocolControllerTest::hourlyFreezeRemainsSingleRecord()
+{
+    MeterModel model;
+    model.initializeDefaultDataItems();
+
+    QVERIFY(model.isDataItemSupported(QStringLiteral("0x05040001")));
+    QVERIFY(model.isDataItemSupported(QStringLiteral("0x0504FF01")));
+    QVERIFY(!model.isDataItemSupported(QStringLiteral("0x05040002")));
+}
+
+void ProtocolControllerTest::asciiParameterRoundTrip()
+{
+    MeterModel model;
+    model.initializeDefaultDataItems();
+
+    QVERIFY(model.isDataItemSupported(QStringLiteral("0x04800001")));
+    const DataItem item = model.getDataItem(QStringLiteral("0x04800001"));
+    QCOMPARE(item.value.toString(), QStringLiteral("x31.00.232V"));
+    QVERIFY(item.format.contains(QStringLiteral("AS")));
+
+    ProtocolFrame request;
+    request.controlCode = 0x11;
+    request.dataField = ProtocolParser::diCodeToBytes(QStringLiteral("0x04800001"));
+
+    ProtocolParser parser(&model);
+    const ProtocolFrame response = parser.buildReadResponse(
+        request, model.getDataValue(QStringLiteral("0x04800001")), QStringLiteral("0x04800001"));
+    QCOMPARE(response.dataField.size(), 36);
+    QCOMPARE(static_cast<int>(response.dataLength), 36);
+
+    QByteArray valueBytes = response.dataField.mid(4);
+    QCOMPARE(valueBytes.size(), 32);
+    for (int i = 0; i < valueBytes.size(); ++i)
+    {
+        valueBytes[i] = static_cast<char>(static_cast<quint8>(valueBytes[i]) - 0x33);
+    }
+
+    QCOMPARE(valueBytes.left(21), QByteArray(21, '\0'));
+    QCOMPARE(valueBytes.right(11), QByteArray("x31.00.232V"));
+    QCOMPARE(DLT645DataHelper::decodePayloadByFormat(valueBytes, item.format, 0),
+             QStringLiteral("x31.00.232V"));
+}
+
+void ProtocolControllerTest::freezeEnergyBlockParsesPayloadRateCount()
+{
+    MeterModel model;
+    model.initializeDefaultDataItems();
+
+    const QByteArray payload = QByteArray::fromHex("4024020000000000243100000089690100252300");
+    const QString breakdown = DLT645ValueFormatter::blockByteBreakdownLines(
+        &model, QStringLiteral("0x05060104"), payload);
+    QVERIFY(!breakdown.isEmpty());
+    QVERIFY(breakdown.contains(QStringLiteral("总电能")));
+    QVERIFY(breakdown.contains(QStringLiteral("费率1电能")));
+    QVERIFY(breakdown.contains(QStringLiteral("费率4电能")));
+    QVERIFY(!breakdown.contains(QStringLiteral("费率5电能")));
+    QCOMPARE(breakdown.count(QChar('\n')) + 1, 5);
 }
 
 QTEST_APPLESS_MAIN(ProtocolControllerTest)

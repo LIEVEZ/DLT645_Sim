@@ -19,6 +19,8 @@ SOURCES += \
     ../../Source/Utils/ChecksumHelper.cpp \
     ../../Source/Utils/DLT645BlockHandler.cpp \
     ../../Source/Utils/DLT645DataHelper.cpp \
+    ../../Source/Utils/DLT645FrameFormatter.cpp \
+    ../../Source/Utils/DLT645ValueFormatter.cpp \
     ../../Source/Utils/Logger.cpp
 
 SOURCES += $$files(../../Source/Models/MeterModel*.cpp)
@@ -36,4 +38,6 @@ HEADERS += \
     ../../Source/Utils/ChecksumHelper.h \
     ../../Source/Utils/DLT645BlockHandler.h \
     ../../Source/Utils/DLT645DataHelper.h \
+    ../../Source/Utils/DLT645FrameFormatter.h \
+    ../../Source/Utils/DLT645ValueFormatter.h \
     ../../Source/Utils/Logger.h
