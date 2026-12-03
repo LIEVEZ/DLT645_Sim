@@ -3,6 +3,7 @@
         <file alias="terms_glossary.json">Source/Assets/terms_glossary.json</file>
     </qresource>
     <qresource prefix="/icons">
+        <file alias="app.svg">Source/Assets/Icons/app.svg</file>
         <file alias="new-connection.svg">Source/Assets/Icons/new-connection.svg</file>
         <file alias="new-meter.svg">Source/Assets/Icons/new-meter.svg</file>
         <file alias="batch-new-meter.svg">Source/Assets/Icons/batch-new-meter.svg</file>

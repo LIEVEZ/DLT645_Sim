@@ -7,6 +7,8 @@ CONFIG += c++17
 INCLUDEPATH += $$PWD/Source
 DEPENDPATH += $$PWD/Source
 
+win32: RC_ICONS = Source/Assets/Icons/app.ico
+
 win32-msvc*:QMAKE_CXXFLAGS += /utf-8
 win32-g++ {
     QMAKE_CXXFLAGS += -finput-charset=UTF-8 -fexec-charset=UTF-8

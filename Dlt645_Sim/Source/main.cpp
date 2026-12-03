@@ -2,6 +2,7 @@
 #include "Utils/Logger.h"
 
 #include <QApplication>
+#include <QIcon>
 #include <QStandardPaths>
 #include <QDir>
 #include <QFont>
@@ -9,6 +10,7 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    a.setWindowIcon(QIcon(QStringLiteral(":/icons/app.svg")));
     a.setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
 
     // 配置日志系统
