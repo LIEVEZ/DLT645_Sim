@@ -316,6 +316,27 @@ QString DLT645DataHelper::decodePayloadByFormat(const QByteArray &payload, const
         return decodedParts.join(" : ");
     }
 
+    const QStringList asciiTokens = format.split(",", Qt::SkipEmptyParts);
+    for (const QString &token : asciiTokens)
+    {
+        if (token.trimmed() == QStringLiteral("AS"))
+        {
+            int firstTextIndex = 0;
+            while (firstTextIndex < payload.size() && payload.at(firstTextIndex) == '\0')
+            {
+                ++firstTextIndex;
+            }
+
+            int lastTextIndex = payload.size();
+            while (lastTextIndex > firstTextIndex && payload.at(lastTextIndex - 1) == '\0')
+            {
+                --lastTextIndex;
+            }
+
+            return QString::fromLatin1(payload.mid(firstTextIndex, lastTextIndex - firstTextIndex)).trimmed();
+        }
+    }
+
     const QString signedDecoded = BCDHelper::decodeValueFromFormat(payload, format);
     if (!signedDecoded.isEmpty())
     {

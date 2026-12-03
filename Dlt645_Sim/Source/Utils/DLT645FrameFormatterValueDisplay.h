@@ -351,6 +351,27 @@ inline QString displaySignedF9DecimalFromLittleEndianBcd(const QByteArray &bytes
 
 inline QString displayValueForFormatPart(const QByteArray &bytes, const QString &formatPart)
 {
+    const QStringList asciiTokens = formatPart.split(QChar(','), Qt::SkipEmptyParts);
+    for (const QString &token : asciiTokens)
+    {
+        if (token.trimmed() == QStringLiteral("AS"))
+        {
+            int firstTextIndex = 0;
+            while (firstTextIndex < bytes.size() && bytes.at(firstTextIndex) == '\0')
+            {
+                ++firstTextIndex;
+            }
+
+            int lastTextIndex = bytes.size();
+            while (lastTextIndex > firstTextIndex && bytes.at(lastTextIndex - 1) == '\0')
+            {
+                --lastTextIndex;
+            }
+
+            return QString::fromLatin1(bytes.mid(firstTextIndex, lastTextIndex - firstTextIndex)).trimmed();
+        }
+    }
+
     const QString trimmedFormat = formatPart.trimmed();
     if (trimmedFormat.startsWith(QStringLiteral("F9")))
     {

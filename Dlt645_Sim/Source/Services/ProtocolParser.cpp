@@ -39,8 +39,47 @@ void add33(QByteArray &data)
     }
 }
 
+bool formatContainsAscii(const QString &format)
+{
+    const QStringList tokens = format.split(',', Qt::SkipEmptyParts);
+    for (const QString &token : tokens)
+    {
+        if (token.trimmed() == QStringLiteral("AS"))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+QByteArray encodeAsciiValue(const QVariant &value, const QString &format)
+{
+    const int byteCount = DLT645DataHelper::bytesRequiredForFormat(format);
+    if (byteCount <= 0)
+    {
+        return QByteArray();
+    }
+
+    QByteArray text = value.toString().toLatin1();
+    if (text.size() > byteCount)
+    {
+        text = text.right(byteCount);
+    }
+
+    QByteArray bytes(byteCount - text.size(), '\0');
+    bytes.append(text);
+    return bytes;
+}
+
 QByteArray encodeValueBytes(const QVariant &value, const QString &format)
 {
+    if (formatContainsAscii(format))
+    {
+        QByteArray bytes = encodeAsciiValue(value, format);
+        add33(bytes);
+        return bytes;
+    }
+
     QString formattedValue = BCDHelper::formatValueToString(value, format);
     formattedValue.remove(".");
     QByteArray bytes = BCDHelper::stringToByteArray(formattedValue);
@@ -265,7 +304,10 @@ ProtocolFrame ProtocolParser::buildWriteRequest(const QByteArray &address,
     if (!format.isEmpty())
     {
         valueBytes = processDataValue(value, format);
-        std::reverse(valueBytes.begin(), valueBytes.end());
+        if (!formatContainsAscii(format))
+        {
+            std::reverse(valueBytes.begin(), valueBytes.end());
+        }
     }
     else if (value.type() == QVariant::String)
     {
@@ -351,6 +393,11 @@ ProtocolFrame ProtocolParser::buildRemoteControlRequest(const QByteArray &addres
 
 QByteArray ProtocolParser::processDataValue(const QVariant &value, const QString &format)
 {
+    if (formatContainsAscii(format))
+    {
+        return encodeAsciiValue(value, format);
+    }
+
     QByteArray result;
 
     // 使用BCDHelper的格式化方法获取字符串
@@ -487,7 +534,10 @@ ProtocolFrame ProtocolParser::buildReadResponse(const ProtocolFrame &requestFram
 
         // 使用新的processDataValue方法处理数据值
         QByteArray processedBytes = processDataValue(value, currentFormat);
-        std::reverse(processedBytes.begin(), processedBytes.end());
+        if (!formatContainsAscii(currentFormat))
+        {
+            std::reverse(processedBytes.begin(), processedBytes.end());
+        }
         valueBytes.append(processedBytes);
     }
     // DLT645协议：数据域需要倒序处理

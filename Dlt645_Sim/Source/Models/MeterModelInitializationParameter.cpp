@@ -55,6 +55,7 @@ void MeterModel::initializeParameterData()
     m_dataItems["0x0400040C"] = DataItem("0x0400040C", "生产日期(ASCII码)", QStringLiteral("2026042900"), "-", repeatedByteFormat(10), true, 0);
     m_dataItems["0x0400040D"] = DataItem("0x0400040D", "协议版本号(ASCII码)", QStringLiteral("6452007000000000"), "-", repeatedByteFormat(16), true, 0);
     m_dataItems["0x0400040E"] = DataItem("0x0400040E", "客户编号", QStringLiteral("000001234567"), "-", "AA,AA,AA,AA,AA,AA", true, 0);
+    m_dataItems["0x04800001"] = DataItem("0x04800001", "厂家软件版本号(ASCII码)", QStringLiteral("x31.00.232V"), "-", repeatedAsciiFormat(32), false, 0);
 
     QVariantList statusWordBlock;
     for (int i = 1; i <= 7; ++i)

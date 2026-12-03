@@ -138,7 +138,8 @@ namespace CategoryCatalog
             QStringLiteral("显示参数"),
             QStringLiteral("费率电价"),
             QStringLiteral("阶梯电价"),
-            QStringLiteral("事件参数")};
+            QStringLiteral("事件参数"),
+            QStringLiteral("厂商信息")};
     }
 
     QList<ParameterCategoryDefinition> parameterCategoryDefinitions()
@@ -151,7 +152,8 @@ namespace CategoryCatalog
             {QStringLiteral("显示参数"), {QStringLiteral("0x0404")}},
             {QStringLiteral("费率电价"), {QStringLiteral("0x040501"), QStringLiteral("0x040502")}},
             {QStringLiteral("阶梯电价"), {QStringLiteral("0x040600"), QStringLiteral("0x040601"), QStringLiteral("0x040602"), QStringLiteral("0x040603")}},
-            {QStringLiteral("事件参数"), {QStringLiteral("0x0409")}}};
+            {QStringLiteral("事件参数"), {QStringLiteral("0x0409")}},
+            {QStringLiteral("厂商信息"), {QStringLiteral("0x0480")}}};
     }
 
     QList<QString> filterCodesByPrefixes(const QList<QString> &allCodes, const QStringList &prefixes)

@@ -382,6 +382,15 @@ char BCDHelper::convertToBCD(const QString &digitStr)
 
 QString BCDHelper::formatValueToString(const QVariant &value, const QString &format)
 {
+    const QStringList asciiTokens = format.split(QChar(','), Qt::SkipEmptyParts);
+    for (const QString &token : asciiTokens)
+    {
+        if (token.trimmed() == QStringLiteral("AS"))
+        {
+            return value.toString();
+        }
+    }
+
     double numValue = value.toDouble();
     QStringList originalFormatList = format.split(",");
 
