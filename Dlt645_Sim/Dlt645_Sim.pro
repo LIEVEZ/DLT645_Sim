@@ -74,6 +74,7 @@ SOURCES += \
     Source/Views/DataTable/DataTableExporter.cpp \
     Source/Views/Common/FrameParseResultWidget.cpp \
     Source/Views/Common/TermExplanationWidget.cpp \
+    Source/Views/Common/CategoryTreeComboBox.cpp \
     Source/Views/CommunicationBar/CommunicationBarWidget.cpp \
     Source/Views/Dialogs/NewConnectionDialog.cpp \
     Source/Views/Dialogs/NewMeterDialog.cpp \
@@ -140,6 +141,7 @@ HEADERS += \
     Source/Views/DataTable/DataTableExporter.h \
     Source/Views/Common/FrameParseResultWidget.h \
     Source/Views/Common/TermExplanationWidget.h \
+    Source/Views/Common/CategoryTreeComboBox.h \
     Source/Views/CommunicationBar/CommunicationBarWidget.h \
     Source/Views/Dialogs/NewConnectionDialog.h \
     Source/Views/Dialogs/NewMeterDialog.h \

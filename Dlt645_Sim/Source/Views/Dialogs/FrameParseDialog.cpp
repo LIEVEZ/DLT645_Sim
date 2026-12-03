@@ -29,6 +29,7 @@ FrameParseDialog::FrameParseDialog(QWidget *parent)
       m_receiveClearButton(nullptr)
 {
     ui::hideOnMinimize(this);
+    m_catalogMeterModel->initializeDefaultDataItems();
     setupUI();
     applyDarkTheme();
 

@@ -16,6 +16,7 @@ class MeterModel;
 class QPushButton;
 class QGroupBox;
 class FrameParseDialog;
+class CategoryTreeComboBox;
 struct DataItem;
 
 class QueryFrameDialog : public QDialog
@@ -38,6 +39,7 @@ signals:
 private slots:
     void onModeChanged(int index);
     void onCategoryChanged(int index);
+    void onFreezeRecordChanged(int index);
     void onSearchTextChanged(const QString &text);
     void onCurrentItemChanged(QListWidgetItem *current, QListWidgetItem *previous);
     void onInputChanged();
@@ -68,6 +70,8 @@ private:
     void populateCategories();
     void populateDataItems();
     void ensureDiCatalog();
+    void updateFreezeRecordSelector();
+    QString currentDataCategoryKey() const;
     void refreshGeneratedFrame();
     void refreshWriteValueState();
     void updateActionButtons();
@@ -89,11 +93,15 @@ private:
     bool m_isDarkTheme;
     QList<DiCatalogEntry> m_diCatalog;
     bool m_diCatalogDirty;
+    QString m_lastDefaultMeterAddress;
+    bool m_lastDefaultIncludePrefixFE;
 
     QLineEdit *m_addressEdit;
     QCheckBox *m_includePrefixCheckBox;
     QComboBox *m_modeComboBox;
-    QComboBox *m_categoryComboBox;
+    CategoryTreeComboBox *m_categoryComboBox;
+    QLabel *m_freezeRecordLabel;
+    QComboBox *m_freezeRecordComboBox;
     QLineEdit *m_searchEdit;
     QGroupBox *m_dataItemGroup;
     QListWidget *m_dataItemList;

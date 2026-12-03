@@ -27,6 +27,7 @@ class QTextEdit;
 class QLabel;
 class MeterModel;
 class FrameParseResultWidget;
+class CategoryTreeComboBox;
 
 class MasterQueryDialog : public QDialog
 {
@@ -52,6 +53,7 @@ private slots:
     void onDisconnectClicked();
     void onQueryTypeChanged(int index);
     void onCategoryChanged(int index);
+    void onFreezeRecordChanged(int index);
     void onSearchTextChanged(const QString &text);
     void onCurrentItemChanged(QListWidgetItem *current, QListWidgetItem *previous);
     void onSendClicked();
@@ -85,6 +87,8 @@ private:
     void populateCategories();
     void populateDataItems();
     void ensureDiCatalog();
+    void updateFreezeRecordSelector();
+    QString currentDataCategoryKey() const;
     QList<QString> allCategories() const;
     QList<QString> dataCodesForCategory(const QString &category) const;
     QString selectedDiCode() const;
@@ -119,6 +123,10 @@ private:
     bool m_darkTheme;
     bool m_portRefreshPending;
     bool m_diCatalogDirty;
+    QString m_lastDefaultMeterAddress;
+    QString m_lastDefaultMeterPassword;
+    QString m_lastDefaultOperatorCode;
+    bool m_lastDefaultIncludePrefixFE;
     int m_pendingHistoryRow;
     QList<DiCatalogEntry> m_diCatalog;
     QStringList m_unavailablePorts;
@@ -148,7 +156,9 @@ private:
     QLabel *m_remoteControlTimeLabel;
     QLineEdit *m_remoteControlTimeEdit;
     QLineEdit *m_searchEdit;
-    QComboBox *m_categoryComboBox;
+    CategoryTreeComboBox *m_categoryComboBox;
+    QLabel *m_freezeRecordLabel;
+    QComboBox *m_freezeRecordComboBox;
     QLabel *m_filterHintLabel;
     QListWidget *m_dataItemList;
     QLabel *m_selectedDiLabel;

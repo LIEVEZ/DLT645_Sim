@@ -6,6 +6,7 @@
 #include "Utils/DLT645FrameFormatter.h"
 #include "Utils/UiTheme.h"
 #include "Utils/WindowBehavior.h"
+#include "Views/Common/CategoryTreeComboBox.h"
 #include "Views/Common/FrameParseResultWidget.h"
 
 #include <QCheckBox>
@@ -205,6 +206,33 @@ namespace
         }
     }
 
+    bool isFreezeRecordCategoryName(const QString &categoryName)
+    {
+        static const QStringList names = {
+            QStringLiteral("定时冻结"),
+            QStringLiteral("瞬时冻结"),
+            QStringLiteral("时区切换冻结"),
+            QStringLiteral("日时段切换冻结"),
+            QStringLiteral("分时费率切换冻结"),
+            QStringLiteral("日冻结"),
+            QStringLiteral("阶梯切换冻结")};
+        return names.contains(categoryName);
+    }
+
+    int freezeRecordIndexFromLabel(const QString &label)
+    {
+        static const QRegularExpression pattern(QStringLiteral("^上(\\d+)次$"));
+        const QRegularExpressionMatch match = pattern.match(label);
+        if (!match.hasMatch())
+        {
+            return 0;
+        }
+
+        bool ok = false;
+        const int recordIndex = match.captured(1).toInt(&ok);
+        return ok && recordIndex >= 1 && recordIndex <= MeterModel::kFreezeRecordCount ? recordIndex : 0;
+    }
+
     using namespace CategoryCatalog;
 }
 
@@ -216,6 +244,10 @@ MasterQueryDialog::MasterQueryDialog(QWidget *parent)
       m_darkTheme(true),
       m_portRefreshPending(false),
       m_diCatalogDirty(true),
+      m_lastDefaultMeterAddress(),
+      m_lastDefaultMeterPassword(),
+      m_lastDefaultOperatorCode(),
+      m_lastDefaultIncludePrefixFE(false),
       m_pendingHistoryRow(-1),
       m_portCombo(nullptr),
       m_baudRateCombo(nullptr),
@@ -239,6 +271,8 @@ MasterQueryDialog::MasterQueryDialog(QWidget *parent)
       m_remoteControlTimeEdit(nullptr),
       m_searchEdit(nullptr),
       m_categoryComboBox(nullptr),
+      m_freezeRecordLabel(nullptr),
+      m_freezeRecordComboBox(nullptr),
       m_filterHintLabel(nullptr),
       m_dataItemList(nullptr),
       m_selectedDiLabel(nullptr),
@@ -265,7 +299,15 @@ MasterQueryDialog::MasterQueryDialog(QWidget *parent)
                     requestPortRefresh();
                 } });
     ui::hideOnMinimize(this);
+    m_catalogMeterModel->initializeDefaultDataItems();
     setupUi();
+
+    // 记录输入框初始内容，后续默认值同步只在用户未改过时生效
+    m_lastDefaultMeterAddress = m_meterAddressEdit->text();
+    m_lastDefaultMeterPassword = m_meterPasswordEdit->text();
+    m_lastDefaultOperatorCode = m_operatorCodeEdit->text();
+    m_lastDefaultIncludePrefixFE = m_includePrefixCheckBox->isChecked();
+
     populateCategories();
     populateDataItems();
     requestPortRefresh();
@@ -302,30 +344,56 @@ void MasterQueryDialog::setUnavailablePorts(const QStringList &ports)
 
 void MasterQueryDialog::setDefaultMeterAddress(const QString &address)
 {
-    if (m_meterAddressEdit && m_meterAddressEdit->text() != address)
+    if (!m_meterAddressEdit)
+    {
+        return;
+    }
+
+    const QString currentText = m_meterAddressEdit->text();
+    if ((currentText.isEmpty() || currentText == m_lastDefaultMeterAddress) && currentText != address)
     {
         m_meterAddressEdit->setText(address);
     }
+    m_lastDefaultMeterAddress = address;
 }
 
 void MasterQueryDialog::setDefaultMeterCredentials(const QString &password, const QString &operatorCode)
 {
-    if (m_meterPasswordEdit && m_meterPasswordEdit->text() != password)
+    if (m_meterPasswordEdit)
     {
-        m_meterPasswordEdit->setText(password);
+        const QString currentPassword = m_meterPasswordEdit->text();
+        if ((currentPassword.isEmpty() || currentPassword == m_lastDefaultMeterPassword) && currentPassword != password)
+        {
+            m_meterPasswordEdit->setText(password);
+        }
+        m_lastDefaultMeterPassword = password;
     }
-    if (m_operatorCodeEdit && m_operatorCodeEdit->text() != operatorCode)
+
+    if (m_operatorCodeEdit)
     {
-        m_operatorCodeEdit->setText(operatorCode);
+        const QString currentOperatorCode = m_operatorCodeEdit->text();
+        if ((currentOperatorCode.isEmpty() || currentOperatorCode == m_lastDefaultOperatorCode) &&
+            currentOperatorCode != operatorCode)
+        {
+            m_operatorCodeEdit->setText(operatorCode);
+        }
+        m_lastDefaultOperatorCode = operatorCode;
     }
 }
 
 void MasterQueryDialog::setDefaultIncludePrefixFE(bool includePrefixFE)
 {
-    if (m_includePrefixCheckBox && m_includePrefixCheckBox->isChecked() != includePrefixFE)
+    if (!m_includePrefixCheckBox)
+    {
+        return;
+    }
+
+    if (m_includePrefixCheckBox->isChecked() == m_lastDefaultIncludePrefixFE &&
+        m_includePrefixCheckBox->isChecked() != includePrefixFE)
     {
         m_includePrefixCheckBox->setChecked(includePrefixFE);
     }
+    m_lastDefaultIncludePrefixFE = includePrefixFE;
 }
 
 namespace
@@ -467,6 +535,10 @@ void MasterQueryDialog::applyLightTheme()
 void MasterQueryDialog::applyTheme(const ui::ThemePalette &palette)
 {
     setStyleSheet(ui::applyThemeTokens(masterQueryStyleTemplate(), palette));
+    if (m_categoryComboBox)
+    {
+        m_categoryComboBox->applyTheme(palette);
+    }
     applyTextEditPalette(m_rawHexEdit, palette);
 
     if (m_parseResultWidget)
@@ -526,6 +598,13 @@ void MasterQueryDialog::onQueryTypeChanged(int index)
 }
 
 void MasterQueryDialog::onCategoryChanged(int index)
+{
+    Q_UNUSED(index);
+    updateFreezeRecordSelector();
+    populateDataItems();
+}
+
+void MasterQueryDialog::onFreezeRecordChanged(int index)
 {
     Q_UNUSED(index);
     populateDataItems();
@@ -1061,10 +1140,18 @@ QGroupBox *MasterQueryDialog::setupQueryGroup()
     QHBoxLayout *filterLayout = new QHBoxLayout();
     m_searchEdit = new QLineEdit(group);
     m_searchEdit->setPlaceholderText(QString::fromUtf8("搜索 DI 或描述"));
-    m_categoryComboBox = new QComboBox(group);
+    m_categoryComboBox = new CategoryTreeComboBox(group);
     filterLayout->addWidget(m_searchEdit, 2);
     filterLayout->addWidget(m_categoryComboBox, 1);
     rootLayout->addLayout(filterLayout);
+
+    QHBoxLayout *freezeRecordLayout = new QHBoxLayout();
+    m_freezeRecordLabel = new QLabel(QString::fromUtf8("冻结次数"), group);
+    m_freezeRecordComboBox = new QComboBox(group);
+    freezeRecordLayout->addWidget(m_freezeRecordLabel);
+    freezeRecordLayout->addWidget(m_freezeRecordComboBox);
+    freezeRecordLayout->addStretch();
+    rootLayout->addLayout(freezeRecordLayout);
 
     m_filterHintLabel = new QLabel(group);
     m_filterHintLabel->setWordWrap(true);
@@ -1090,6 +1177,10 @@ QGroupBox *MasterQueryDialog::setupQueryGroup()
             QOverload<int>::of(&QComboBox::currentIndexChanged),
             this,
             &MasterQueryDialog::onCategoryChanged);
+    connect(m_freezeRecordComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this,
+            &MasterQueryDialog::onFreezeRecordChanged);
     connect(m_searchEdit, &QLineEdit::textChanged, this, &MasterQueryDialog::onSearchTextChanged);
     connect(m_dataItemList, &QListWidget::currentItemChanged, this, &MasterQueryDialog::onCurrentItemChanged);
     connect(m_writeValueEdit, &QLineEdit::textChanged, this, [this](const QString &)
@@ -1291,18 +1382,76 @@ void MasterQueryDialog::applyPortList(const QList<QSerialPortInfo> &ports)
 
 void MasterQueryDialog::populateCategories()
 {
-    const QSignalBlocker blocker(m_categoryComboBox);
-    m_categoryComboBox->clear();
+    QList<CategoryTreeItem> roots;
+
     if (m_queryTypeCombo->currentIndex() == 2)
     {
-        m_categoryComboBox->addItem(QString::fromUtf8("远程控制命令"));
+        CategoryTreeItem leaf;
+        leaf.label = QStringLiteral("远程控制命令");
+        leaf.key = leaf.label;
+        roots.append(leaf);
+        m_categoryComboBox->setTreeItems(roots);
+        updateFreezeRecordSelector();
         return;
     }
 
-    for (const QString &category : allCategories())
+    auto appendGroup = [&](const QString &title, const QStringList &keys, bool leafLabelIsKey)
     {
-        m_categoryComboBox->addItem(category);
+        CategoryTreeItem group;
+        group.label = title;
+        for (const QString &key : keys)
+        {
+            CategoryTreeItem leaf;
+            leaf.key = key;
+            leaf.label = leafLabelIsKey ? key : key.section(QChar('/'), 1);
+            group.children.append(leaf);
+        }
+        roots.append(group);
+    };
+
+    auto appendLeaf = [&](const QString &key)
+    {
+        CategoryTreeItem leaf;
+        leaf.key = key;
+        leaf.label = key;
+        roots.append(leaf);
+    };
+
+    appendGroup(QStringLiteral("电能量"), settlementDayCategories(QStringLiteral("电能量")), false);
+    appendGroup(QStringLiteral("最大需量及发生时间"),
+                settlementDayCategories(QStringLiteral("最大需量及发生时间")),
+                false);
+    appendLeaf(QStringLiteral("变量"));
+
+    QStringList eventKeys;
+    for (const QString &name : eventCategoryNames())
+    {
+        eventKeys.append(QStringLiteral("事件记录/%1").arg(name));
     }
+    appendGroup(QStringLiteral("事件记录"), eventKeys, false);
+
+    QStringList parameterKeys;
+    for (const QString &name : parameterCategoryNames())
+    {
+        parameterKeys.append(QStringLiteral("参变量/%1").arg(name));
+    }
+    appendGroup(QStringLiteral("参变量"), parameterKeys, false);
+
+    const QStringList freezeKeys = {
+        QStringLiteral("定时冻结"),
+        QStringLiteral("瞬时冻结"),
+        QStringLiteral("时区切换冻结"),
+        QStringLiteral("日时段切换冻结"),
+        QStringLiteral("整点冻结"),
+        QStringLiteral("分时费率切换冻结"),
+        QStringLiteral("日冻结"),
+        QStringLiteral("阶梯切换冻结")};
+    appendGroup(QStringLiteral("冻结"), freezeKeys, true);
+
+    appendLeaf(QStringLiteral("负荷记录"));
+
+    m_categoryComboBox->setTreeItems(roots);
+    updateFreezeRecordSelector();
 }
 
 void MasterQueryDialog::populateDataItems()
@@ -1391,9 +1540,20 @@ void MasterQueryDialog::populateDataItems()
     else
     {
         const QString category = m_categoryComboBox->currentText();
+        const QString categoryKey = currentDataCategoryKey();
+        const bool allFreezeRecords = isFreezeRecordCategoryName(category) &&
+                                      m_freezeRecordComboBox &&
+                                      m_freezeRecordComboBox->currentText() == QStringLiteral("全部");
         for (const DiCatalogEntry &entry : m_diCatalog)
         {
-            if (entry.category != category)
+            if (allFreezeRecords)
+            {
+                if (!entry.category.startsWith(category + QStringLiteral("/")))
+                {
+                    continue;
+                }
+            }
+            else if (entry.category != categoryKey)
             {
                 continue;
             }
@@ -1412,6 +1572,10 @@ void MasterQueryDialog::populateDataItems()
     }
 
     m_categoryComboBox->setEnabled(!hasFilter);
+    if (m_freezeRecordComboBox && !m_freezeRecordComboBox->isHidden())
+    {
+        m_freezeRecordComboBox->setEnabled(!hasFilter);
+    }
 
     if (m_dataItemList->count() > 0)
     {
@@ -1423,6 +1587,61 @@ void MasterQueryDialog::populateDataItems()
     }
 
     updateQueryUiState();
+}
+
+void MasterQueryDialog::updateFreezeRecordSelector()
+{
+    if (!m_freezeRecordLabel || !m_freezeRecordComboBox || !m_categoryComboBox)
+    {
+        return;
+    }
+
+    const QString category = m_categoryComboBox->currentText();
+    const bool visible = isFreezeRecordCategoryName(category) && m_queryTypeCombo->currentIndex() != 2;
+    m_freezeRecordLabel->setVisible(visible);
+    m_freezeRecordComboBox->setVisible(visible);
+    if (!visible)
+    {
+        const QSignalBlocker blocker(m_freezeRecordComboBox);
+        m_freezeRecordComboBox->clear();
+        return;
+    }
+
+    const QString previous = m_freezeRecordComboBox->currentText();
+    const QSignalBlocker blocker(m_freezeRecordComboBox);
+    m_freezeRecordComboBox->clear();
+    m_freezeRecordComboBox->addItem(QStringLiteral("全部"));
+    for (int recordIndex = 1; recordIndex <= MeterModel::kFreezeRecordCount; ++recordIndex)
+    {
+        m_freezeRecordComboBox->addItem(QStringLiteral("上%1次").arg(recordIndex));
+    }
+
+    const int previousIndex = m_freezeRecordComboBox->findText(previous);
+    m_freezeRecordComboBox->setCurrentIndex(previousIndex >= 0 ? previousIndex : 0);
+}
+
+QString MasterQueryDialog::currentDataCategoryKey() const
+{
+    if (!m_categoryComboBox)
+    {
+        return QString();
+    }
+
+    const QString category = m_categoryComboBox->currentText();
+    if (!m_freezeRecordComboBox ||
+        m_freezeRecordComboBox->isHidden() ||
+        !isFreezeRecordCategoryName(category))
+    {
+        return category;
+    }
+
+    const QString recordLabel = m_freezeRecordComboBox->currentText();
+    if (recordLabel.isEmpty() || recordLabel == QStringLiteral("全部"))
+    {
+        return category;
+    }
+
+    return QStringLiteral("%1/%2").arg(category, recordLabel);
 }
 
 void MasterQueryDialog::ensureDiCatalog()
@@ -1438,9 +1657,9 @@ void MasterQueryDialog::ensureDiCatalog()
     // 逐分类取 DI 每次都要扫描全部数据项（近 2 万项），筛选若按键重算会明显卡顿。
     // 这里一次性展开成“分类 + DI”目录并缓存，筛选时只做内存字符串匹配。
     // 写数据模式的“仅可写”过滤在使用处按 isWritable 判断，切换查询类型无需重建目录。
-    for (const QString &category : allCategories())
+    auto appendCategoryEntries = [&](const QString &categoryKey)
     {
-        const QList<QString> diCodes = dataCodesForCategory(category);
+        const QList<QString> diCodes = dataCodesForCategory(categoryKey);
         for (const QString &diCode : diCodes)
         {
             const DataItem item = m_catalogMeterModel->getDataItem(diCode);
@@ -1448,10 +1667,25 @@ void MasterQueryDialog::ensureDiCatalog()
             DiCatalogEntry entry;
             entry.diCode = diCode;
             entry.description = item.description.isEmpty() ? QString::fromUtf8("未命名数据项") : item.description;
-            entry.category = category;
+            entry.category = categoryKey;
             entry.matchText = QStringLiteral("%1 %2").arg(entry.diCode, entry.description);
             entry.isWritable = item.isWritable;
             m_diCatalog.append(entry);
+        }
+    };
+
+    for (const QString &category : allCategories())
+    {
+        if (isFreezeRecordCategoryName(category))
+        {
+            for (int recordIndex = 1; recordIndex <= MeterModel::kFreezeRecordCount; ++recordIndex)
+            {
+                appendCategoryEntries(QStringLiteral("%1/上%2次").arg(category).arg(recordIndex));
+            }
+        }
+        else
+        {
+            appendCategoryEntries(category);
         }
     }
 }
@@ -1492,6 +1726,15 @@ QList<QString> MasterQueryDialog::dataCodesForCategory(const QString &category) 
     const QString rootCategory = selection.rootCategory;
     const QString leafCategory = selection.leafCategory;
     const bool hasRootCategory = !leafCategory.isEmpty();
+
+    if (hasRootCategory && isFreezeRecordCategoryName(rootCategory))
+    {
+        const int recordIndex = freezeRecordIndexFromLabel(leafCategory);
+        if (recordIndex > 0)
+        {
+            return m_catalogMeterModel->getFreezeDataCodes(rootCategory, recordIndex);
+        }
+    }
 
     if ((hasRootCategory && rootCategory == QStringLiteral("电能量")) || category == QStringLiteral("当前"))
     {
