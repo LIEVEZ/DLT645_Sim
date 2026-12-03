@@ -120,12 +120,18 @@ QString inferredUnitForDi(const QString &diCode, int fieldIndex)
 
 bool isFreezeEnergyBlockDi(const QString &diCode)
 {
-    if (diCode.size() != 10 || !diCode.startsWith(QStringLiteral("0x05")) || !diCode.endsWith(QStringLiteral("01")))
+    if (diCode.size() != 10 || !diCode.startsWith(QStringLiteral("0x05")))
     {
         return false;
     }
 
     bool ok = false;
+    const int recordIndex = diCode.mid(8, 2).toInt(&ok, 16);
+    if (!ok || recordIndex < 1 || recordIndex > MeterModel::kFreezeRecordCount)
+    {
+        return false;
+    }
+
     const int familyValue = diCode.mid(6, 2).toInt(&ok, 16);
     return ok && familyValue >= 0x01 && familyValue <= 0x08;
 }
@@ -147,84 +153,71 @@ QString freezeEnergyBlockValue(const QByteArray &fieldBytes, const QString &form
     return value.isEmpty() ? DLT645FrameFormatter::formatHex(fieldBytes) : value;
 }
 
-QString freezeEnergyBlockByteBreakdownLines(const MeterModel *meterModel, const QString &blockDiCode, const QByteArray &payload)
+QString freezeEnergyElementFormat(const DataItem &blockItem)
 {
-    const DataItem blockItem = meterModel ? meterModel->getDataItem(blockDiCode) : DataItem();
-    if (blockItem.diCode.isEmpty())
-    {
-        return QString();
-    }
-
+    static const QString defaultFormat = QStringLiteral("AA,AA,AA,.,AA");
     const QStringList formatParts = freezeEnergyFormatParts(blockItem);
     if (formatParts.isEmpty())
     {
+        return defaultFormat;
+    }
+
+    return DLT645DataHelper::bytesRequiredForFormat(formatParts.first()) == 4
+               ? formatParts.first()
+               : defaultFormat;
+}
+
+QString freezeEnergyBlockByteBreakdownLines(const MeterModel *meterModel, const QString &blockDiCode, const QByteArray &payload)
+{
+    if (payload.isEmpty() || payload.size() % 4 != 0)
+    {
         return QString();
     }
 
-    QStringList lines;
-    int offset = 0;
-    for (int fieldIndex = 0; fieldIndex < formatParts.size(); ++fieldIndex)
-    {
-        const int size = DLT645DataHelper::bytesRequiredForFormat(formatParts.at(fieldIndex));
-        if (size <= 0 || offset + size > payload.size())
-        {
-            return QString();
-        }
+    const DataItem blockItem = meterModel ? meterModel->getDataItem(blockDiCode) : DataItem();
+    const QString elementFormat = freezeEnergyElementFormat(blockItem);
+    const int elementCount = payload.size() / 4;
 
-        const QByteArray fieldBytes = payload.mid(offset, size);
+    QStringList lines;
+    for (int fieldIndex = 0; fieldIndex < elementCount; ++fieldIndex)
+    {
+        const QByteArray fieldBytes = payload.mid(fieldIndex * 4, 4);
         lines.append(QStringLiteral("%1 --- %2:%3")
                          .arg(DLT645FrameFormatter::formatHex(fieldBytes),
                               freezeEnergyFieldName(fieldIndex),
-                              appendUnit(freezeEnergyBlockValue(fieldBytes, formatParts.at(fieldIndex)), blockItem.unit)));
-        offset += size;
+                              appendUnit(freezeEnergyBlockValue(fieldBytes, elementFormat), blockItem.unit)));
     }
 
-    return offset == payload.size() ? lines.join(QStringLiteral("\n")) : QString();
+    return lines.join(QStringLiteral("\n"));
 }
 
 QList<FrameParseCard> buildFreezeEnergyBlockCards(const MeterModel *meterModel, const QString &blockDiCode, const QByteArray &payload)
 {
     QList<FrameParseCard> cards;
+    if (payload.isEmpty() || payload.size() % 4 != 0)
+    {
+        return cards;
+    }
+
     const DataItem blockItem = meterModel ? meterModel->getDataItem(blockDiCode) : DataItem();
-    if (blockItem.diCode.isEmpty())
-    {
-        return cards;
-    }
+    const QString elementFormat = freezeEnergyElementFormat(blockItem);
+    const int elementCount = payload.size() / 4;
 
-    const QStringList formatParts = freezeEnergyFormatParts(blockItem);
-    if (formatParts.isEmpty())
+    for (int fieldIndex = 0; fieldIndex < elementCount; ++fieldIndex)
     {
-        return cards;
-    }
-
-    int offset = 0;
-    for (int fieldIndex = 0; fieldIndex < formatParts.size(); ++fieldIndex)
-    {
-        const int size = DLT645DataHelper::bytesRequiredForFormat(formatParts.at(fieldIndex));
-        if (size <= 0 || offset + size > payload.size())
-        {
-            cards.clear();
-            return cards;
-        }
-
-        const QByteArray fieldBytes = payload.mid(offset, size);
+        const QByteArray fieldBytes = payload.mid(fieldIndex * 4, 4);
         QByteArray displayBytes = fieldBytes;
         std::reverse(displayBytes.begin(), displayBytes.end());
 
         FrameParseCard card;
         card.title = freezeEnergyFieldName(fieldIndex);
-        card.value = appendUnit(freezeEnergyBlockValue(fieldBytes, formatParts.at(fieldIndex)), blockItem.unit, false);
+        card.value = appendUnit(freezeEnergyBlockValue(fieldBytes, elementFormat), blockItem.unit, false);
         card.detail = QStringLiteral("DI: %1\n原始HEX: %2").arg(blockDiCode, DLT645FrameFormatter::formatHex(displayBytes));
         card.valueMonospace = false;
         card.detailMonospace = false;
         cards.append(card);
-        offset += size;
     }
 
-    if (offset != payload.size())
-    {
-        cards.clear();
-    }
     return cards;
 }
 

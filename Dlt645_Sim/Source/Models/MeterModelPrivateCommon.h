@@ -242,6 +242,30 @@ namespace MeterModelPrivate
         return tokens.join(QStringLiteral(","));
     }
 
+    inline QString repeatedAsciiFormat(int byteCount)
+    {
+        QStringList tokens;
+        tokens.reserve(byteCount);
+        for (int i = 0; i < byteCount; ++i)
+        {
+            tokens.append(QStringLiteral("AS"));
+        }
+        return tokens.join(QStringLiteral(","));
+    }
+
+    inline bool isAsciiFormat(const QString &format)
+    {
+        const QStringList tokens = format.split(QChar(','), Qt::SkipEmptyParts);
+        for (const QString &token : tokens)
+        {
+            if (token.trimmed() == QStringLiteral("AS"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     inline QString repeatedFormatParts(const QString &part, int count)
     {
         QStringList parts;

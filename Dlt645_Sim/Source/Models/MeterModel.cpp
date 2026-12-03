@@ -177,8 +177,9 @@ bool MeterModel::setDataValue(const QString &diCode, const QVariant &value)
             }
             if (diCode.startsWith(QStringLiteral("0x05")))
             {
-                refreshLatestFreezeCompositeBlocks(m_dataItems);
-                // 冻结时间/需量块/变量块会随冻结项编辑重算，整表刷新避免派生行残留旧值
+                repairFreezeRecordTimes(m_dataItems);
+                refreshHourlyFreezeCompositeBlock(m_dataItems);
+                // 冻结数据项修改后整表刷新，避免派生行残留旧值
                 requiresBatchRefresh = true;
             }
             if (diCode.startsWith(QStringLiteral("0x040100")) ||
@@ -199,7 +200,8 @@ bool MeterModel::setDataValue(const QString &diCode, const QVariant &value)
                 synchronizeDemandTotals(m_dataItems);
                 synchronizeInstantaneousPowerTotals(m_dataItems);
                 synchronizeCurrentEnergyTotals(m_dataItems);
-                refreshLatestFreezeCompositeBlocks(m_dataItems);
+                refreshFreezeRecordDependentBlocks(m_dataItems);
+                refreshHourlyFreezeCompositeBlock(m_dataItems);
                 requiresBatchRefresh = true;
             }
             if (diCode == "0x04000401")
@@ -264,7 +266,9 @@ void MeterModel::applyPersistedData(const QMap<QString, QVariant> &dataSnapshot)
         synchronizeDemandTotals(m_dataItems);
         synchronizeInstantaneousPowerTotals(m_dataItems);
         synchronizeCurrentEnergyTotals(m_dataItems);
-        refreshLatestFreezeCompositeBlocks(m_dataItems);
+        repairFreezeRecordTimes(m_dataItems);
+        refreshFreezeRecordDependentBlocks(m_dataItems);
+        refreshHourlyFreezeCompositeBlock(m_dataItems);
     }
 
     emit dataBatchChanged();

@@ -183,6 +183,12 @@ inline void randomizeDataItems(QMap<QString, DataItem> &items,
                 continue;
             }
 
+            if (isAsciiFormat(item.format))
+            {
+                // ASCII 文本项（如厂家软件版本号）不能被数值随机化破坏
+                continue;
+            }
+
             if (isFreezeEnergyBlockCode(item.diCode))
             {
                 // 冻结电能数据：总电能 + 各费率电能保持在同一个数据块内
@@ -706,7 +712,8 @@ inline void randomizeDataItems(QMap<QString, DataItem> &items,
         synchronizeDemandTotals(items);
         synchronizeInstantaneousPowerTotals(items);
         synchronizeCurrentEnergyTotals(items);
-        refreshLatestFreezeCompositeBlocks(items);
+        refreshFreezeRecordDependentBlocks(items);
+        refreshHourlyFreezeCompositeBlock(items);
     }
 }
 

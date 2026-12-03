@@ -8,12 +8,12 @@ void MeterModel::initializeFreezeData()
     const QDateTime now = QDateTime::currentDateTime();
     for (const FreezeCategoryDefinition &category : latestFreezeCategoryDefinitions())
     {
-        const QDateTime freezeTime = defaultLatestFreezeSnapshotTime(category, now);
-        initializeLatestFreezeEnergyCategory(m_dataItems, category, freezeTime);
+        initializeFreezeCategoryRecords(m_dataItems, category, now);
     }
 
     initializeLatestHourlyFreezeCategory(m_dataItems, now.addSecs(-60 * 60));
-    refreshLatestFreezeCompositeBlocks(m_dataItems);
+    refreshFreezeRecordDependentBlocks(m_dataItems);
+    refreshHourlyFreezeCompositeBlock(m_dataItems);
 }
 
 void MeterModel::initializeLoadRecordData()

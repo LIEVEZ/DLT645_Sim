@@ -217,44 +217,51 @@ QList<QString> MeterModel::getFreezeDataCodes() const
     return codes;
 }
 
+namespace
+{
+QString freezeCategoryPrefix(const QString &freezeCategory)
+{
+    if (freezeCategory == QStringLiteral("定时冻结"))
+    {
+        return QStringLiteral("0x0500");
+    }
+    if (freezeCategory == QStringLiteral("瞬时冻结"))
+    {
+        return QStringLiteral("0x0501");
+    }
+    if (freezeCategory == QStringLiteral("时区切换冻结"))
+    {
+        return QStringLiteral("0x0502");
+    }
+    if (freezeCategory == QStringLiteral("日时段切换冻结"))
+    {
+        return QStringLiteral("0x0503");
+    }
+    if (freezeCategory == QStringLiteral("整点冻结"))
+    {
+        return QStringLiteral("0x0504");
+    }
+    if (freezeCategory == QStringLiteral("分时费率切换冻结"))
+    {
+        return QStringLiteral("0x0505");
+    }
+    if (freezeCategory == QStringLiteral("日冻结"))
+    {
+        return QStringLiteral("0x0506");
+    }
+    if (freezeCategory == QStringLiteral("阶梯切换冻结"))
+    {
+        return QStringLiteral("0x0507");
+    }
+    return QString();
+}
+} // namespace
+
 QList<QString> MeterModel::getFreezeDataCodes(const QString &freezeCategory) const
 {
     QMutexLocker locker(&m_mutex);
 
-    QString prefix;
-    if (freezeCategory == QStringLiteral("定时冻结"))
-    {
-        prefix = QStringLiteral("0x0500");
-    }
-    else if (freezeCategory == QStringLiteral("瞬时冻结"))
-    {
-        prefix = QStringLiteral("0x0501");
-    }
-    else if (freezeCategory == QStringLiteral("时区切换冻结"))
-    {
-        prefix = QStringLiteral("0x0502");
-    }
-    else if (freezeCategory == QStringLiteral("日时段切换冻结"))
-    {
-        prefix = QStringLiteral("0x0503");
-    }
-    else if (freezeCategory == QStringLiteral("整点冻结"))
-    {
-        prefix = QStringLiteral("0x0504");
-    }
-    else if (freezeCategory == QStringLiteral("分时费率切换冻结"))
-    {
-        prefix = QStringLiteral("0x0505");
-    }
-    else if (freezeCategory == QStringLiteral("日冻结"))
-    {
-        prefix = QStringLiteral("0x0506");
-    }
-    else if (freezeCategory == QStringLiteral("阶梯切换冻结"))
-    {
-        prefix = QStringLiteral("0x0507");
-    }
-
+    const QString prefix = freezeCategoryPrefix(freezeCategory);
     QList<QString> codes;
     for (auto it = m_dataItems.constBegin(); it != m_dataItems.constEnd(); ++it)
     {
@@ -264,6 +271,35 @@ QList<QString> MeterModel::getFreezeDataCodes(const QString &freezeCategory) con
         }
 
         if (!prefix.isEmpty() && !it.key().startsWith(prefix))
+        {
+            continue;
+        }
+
+        codes.append(it.key());
+    }
+
+    return codes;
+}
+
+QList<QString> MeterModel::getFreezeDataCodes(const QString &freezeCategory, int recordIndex) const
+{
+    QMutexLocker locker(&m_mutex);
+
+    const QString prefix = freezeCategoryPrefix(freezeCategory);
+    QList<QString> codes;
+    for (auto it = m_dataItems.constBegin(); it != m_dataItems.constEnd(); ++it)
+    {
+        if (!it.key().startsWith(QStringLiteral("0x05")))
+        {
+            continue;
+        }
+
+        if (!prefix.isEmpty() && !it.key().startsWith(prefix))
+        {
+            continue;
+        }
+
+        if (freezeRecordIndex(it.key()) != recordIndex)
         {
             continue;
         }

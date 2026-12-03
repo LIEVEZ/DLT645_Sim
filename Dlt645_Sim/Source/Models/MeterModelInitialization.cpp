@@ -19,6 +19,5 @@ void MeterModel::initializeDefaultDataItems()
     synchronizeDemandTotals(m_dataItems);
     synchronizeInstantaneousPowerTotals(m_dataItems);
     synchronizeCurrentEnergyTotals(m_dataItems);
-    refreshLatestFreezeCompositeBlocks(m_dataItems);
 }
 

@@ -687,7 +687,8 @@ void DeviceTreeWidget::createDataCategoryNodes(QTreeWidgetItem *meterItem)
         QStringLiteral("显示参数"),
         QStringLiteral("费率电价"),
         QStringLiteral("阶梯电价"),
-        QStringLiteral("事件参数")};
+        QStringLiteral("事件参数"),
+        QStringLiteral("厂商信息")};
     for (const QString &subCategory : parameterSubCategories)
     {
         QTreeWidgetItem *subItem = createCategoryItem(subCategory, ItemType::Category, false);
@@ -713,6 +714,20 @@ void DeviceTreeWidget::createDataCategoryNodes(QTreeWidgetItem *meterItem)
     {
         QTreeWidgetItem *subItem = createCategoryItem(subCat, ItemType::Category, false);
         freezeItem->addChild(subItem);
+
+        // 整点冻结暂不展开历史记录；其余冻结按上1次~上30次分组
+        if (subCat == QStringLiteral("整点冻结"))
+        {
+            continue;
+        }
+
+        for (int recordIndex = 1; recordIndex <= MeterModel::kFreezeRecordCount; ++recordIndex)
+        {
+            QTreeWidgetItem *recordItem = createCategoryItem(
+                QStringLiteral("上%1次").arg(recordIndex), ItemType::Category, false);
+            recordItem->setData(0, kCategoryRootNameRole, QStringLiteral("冻结/%1").arg(subCat));
+            subItem->addChild(recordItem);
+        }
     }
 
     // 负荷记录（叶子节点，不可展开）

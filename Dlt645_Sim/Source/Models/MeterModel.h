@@ -32,6 +32,8 @@ class MeterModel : public QObject
     Q_OBJECT
 
 public:
+    static constexpr int kFreezeRecordCount = 30;
+
     explicit MeterModel(QObject *parent = nullptr);
     ~MeterModel();
 
@@ -189,6 +191,7 @@ public:
      */
     QList<QString> getFreezeDataCodes() const;
     QList<QString> getFreezeDataCodes(const QString &freezeCategory) const;
+    QList<QString> getFreezeDataCodes(const QString &freezeCategory, int recordIndex) const;
 
     /**
      * @brief 获取负荷记录数据标识列表

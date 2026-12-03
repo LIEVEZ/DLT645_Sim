@@ -100,6 +100,20 @@ namespace
         return -1;
     }
 
+    int freezeRecordIndexFromCategoryName(const QString &categoryName)
+    {
+        static const QRegularExpression freezeRecordPattern(QStringLiteral("^上(\\d+)次$"));
+        const QRegularExpressionMatch match = freezeRecordPattern.match(categoryName);
+        if (!match.hasMatch())
+        {
+            return 0;
+        }
+
+        bool ok = false;
+        const int recordIndex = match.captured(1).toInt(&ok);
+        return ok && recordIndex >= 1 && recordIndex <= MeterModel::kFreezeRecordCount ? recordIndex : 0;
+    }
+
     QString rateName(int rateIndex)
     {
         switch (rateIndex)
@@ -818,14 +832,18 @@ namespace
 
     bool isFreezeBlockDiInFamilyRange(const QString &diCode, int minFamilyValue, int maxFamilyValue)
     {
-        if (diCode.size() != 10 ||
-            !diCode.startsWith(QStringLiteral("0x05")) ||
-            !diCode.endsWith(QStringLiteral("01")))
+        if (diCode.size() != 10 || !diCode.startsWith(QStringLiteral("0x05")))
         {
             return false;
         }
 
         bool ok = false;
+        const int recordIndex = diCode.mid(8, 2).toInt(&ok, 16);
+        if (!ok || recordIndex < 1 || recordIndex > MeterModel::kFreezeRecordCount)
+        {
+            return false;
+        }
+
         const int familyValue = diCode.mid(6, 2).toInt(&ok, 16);
         return ok && familyValue >= minFamilyValue && familyValue <= maxFamilyValue;
     }
@@ -1816,6 +1834,17 @@ QList<QString> DataTableWidget::dataCodesForCategory(const QString &category) co
     }
 
     QList<QString> codes;
+    const QStringList categoryParts = category.split(QChar('/'));
+    if (categoryParts.size() >= 3 && categoryParts.at(0) == QStringLiteral("冻结"))
+    {
+        const int recordIndex = freezeRecordIndexFromCategoryName(categoryParts.at(2));
+        if (recordIndex > 0)
+        {
+            codes.append(m_meterModel->getFreezeDataCodes(categoryParts.at(1), recordIndex));
+            return codes;
+        }
+    }
+
     const CategorySelection selection = parseCategorySelection(category);
     const QString rootCategory = selection.rootCategory;
     const QString leafCategory = selection.leafCategory;
