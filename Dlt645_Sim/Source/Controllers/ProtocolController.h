@@ -1,6 +1,7 @@
 #ifndef PROTOCOLCONTROLLER_H
 #define PROTOCOLCONTROLLER_H
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QMap>
 #include <QQueue>
@@ -147,12 +148,14 @@ private:
     bool hasActiveTransport() const;
     bool sendTransportData(const QByteArray &data);
     void resetTransportState();
+    void enqueuePendingResponse(const ProtocolFrame &frame, MeterModel *meterModel);
     void scheduleNextResponse();
 
     struct PendingResponse
     {
         ProtocolFrame frame;
         MeterModel *meterModel = nullptr;
+        qint64 dueMs = 0;
     };
 
     MeterModel *m_meterModel;
@@ -163,6 +166,8 @@ private:
     int m_responseDelay;
     bool m_hasMeter;
     QStringList m_knownMeterAddresses;
+    QElapsedTimer m_clock;
+    qint64 m_lastQueueDropWarningMs = -1000;
     QTimer *m_responseTimer;
     QQueue<PendingResponse> m_pendingResponses;
     QMap<QString, MeterModel *> m_meterModelsByAddress;

@@ -2,6 +2,7 @@
 #define OPERATIONLOGWIDGET_H
 
 #include <QDateTime>
+#include <QList>
 #include <QMetaType>
 #include <QString>
 #include <QWidget>
@@ -10,6 +11,7 @@ class QCheckBox;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QTimer;
 namespace ui { struct ThemePalette; }
 
 /**
@@ -130,6 +132,7 @@ private slots:
     void onExportClicked();
     void onFilterTextChanged(const QString &text);
     void onAutoScrollToggled(bool checked);
+    void flushPendingEntries();
 
 private:
     void setupUI();
@@ -144,6 +147,8 @@ private:
     QCheckBox *m_autoScrollCheckBox;
     QPushButton *m_clearButton;
     QPushButton *m_exportButton;
+    QTimer *m_flushTimer = nullptr;
+    QList<LogEntry> m_pendingEntries;
     int m_maxLogLines;
     bool m_autoScrollEnabled;
     bool m_darkTheme; // 当前主题（决定日志级别色取暗/亮调色板）

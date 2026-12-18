@@ -18,6 +18,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
+class QTimer;
 
 /**
  * @brief 报文方向枚举
@@ -177,6 +178,7 @@ private slots:
     void onDisplayFormatChanged(int index);
     void onMessageSelectionChanged();
     void onAutoScrollChanged(int state);
+    void flushPendingMessages();
 
 private:
     void setupUI();
@@ -198,6 +200,7 @@ private:
     QString getDirectionIcon(MessageDirection direction) const;
     bool shouldShowMessage(const CommunicationMessage &message) const;
     void updateMessageDetail(int row);
+    void trimOldestMessages();
     void closeEvent(QCloseEvent *event) override;
 
     // 连接信息
@@ -230,6 +233,9 @@ private:
 
     // 数据
     QList<CommunicationMessage> m_messages;
+    QList<CommunicationMessage> m_pendingMessages;
+    QTimer *m_flushTimer = nullptr;
+    quint64 m_firstMessageSerial = 0; // m_messages 首条报文的序号，用于裁剪后定位表格行
     CommunicationStatistics m_statistics;
     bool m_isPaused;
     bool m_autoScroll;

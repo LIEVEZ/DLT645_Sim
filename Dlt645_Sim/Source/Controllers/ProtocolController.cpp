@@ -210,6 +210,8 @@ ProtocolController::ProtocolController(QObject *parent)
       m_hasMeter(false),
       m_responseTimer(new QTimer(this))
 {
+    m_clock.start();
+
     connect(m_protocolParser, &ProtocolParser::frameParsed, this, &ProtocolController::onProtocolFrameParsed);
     connect(m_protocolParser, &ProtocolParser::parseError, this, &ProtocolController::onProtocolParseError);
 
@@ -268,6 +270,10 @@ void ProtocolController::unregisterMeterModel(const QString &address)
     if (m_pendingResponses.isEmpty())
     {
         m_responseTimer->stop();
+    }
+    else
+    {
+        scheduleNextResponse();
     }
 }
 
@@ -628,57 +634,63 @@ void ProtocolController::onResponseTimerTimeout()
         return;
     }
 
-    const PendingResponse pending = m_pendingResponses.dequeue();
-    const ProtocolFrame &requestFrame = pending.frame;
-    MeterModel *meterModel = pending.meterModel;
-
-    if (meterModel)
+    // 一次处理所有已到期的应答：突发请求各自延迟 m_responseDelay 后即可连续应答，
+    // 不再被串行成每 100ms 一条，避免队列积压导致应答延迟不断增大
+    const qint64 nowMs = m_clock.elapsed();
+    while (!m_pendingResponses.isEmpty() && m_pendingResponses.head().dueMs <= nowMs)
     {
-        const QString diCode = ProtocolParser::extractDIFromDataField(requestFrame.dataField);
-        m_protocolParser->setMeterModel(meterModel);
+        const PendingResponse pending = m_pendingResponses.dequeue();
+        const ProtocolFrame &requestFrame = pending.frame;
+        MeterModel *meterModel = pending.meterModel;
 
-        if ((requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::ReadData) ||
-            (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::ReadAuthStatus))
+        if (meterModel)
         {
-            if (diCode.startsWith(QStringLiteral("0x03")) && !meterModel->getEventRecordPresent())
+            const QString diCode = ProtocolParser::extractDIFromDataField(requestFrame.dataField);
+            m_protocolParser->setMeterModel(meterModel);
+
+            if ((requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::ReadData) ||
+                (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::ReadAuthStatus))
             {
-                ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
-                sendResponse(response, meterModel);
-                emit protocolError(0x02, QStringLiteral("当前电表事件记录不存在: %1").arg(diCode));
+                if (diCode.startsWith(QStringLiteral("0x03")) && !meterModel->getEventRecordPresent())
+                {
+                    ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
+                    sendResponse(response, meterModel);
+                    emit protocolError(0x02, QStringLiteral("当前电表事件记录不存在: %1").arg(diCode));
+                }
+                else if (diCode.startsWith(QStringLiteral("0x03")) && !meterModel->isDataItemSupported(diCode))
+                {
+                    ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
+                    sendResponse(response, meterModel);
+                    emit protocolError(0x02, QStringLiteral("当前电表未启用该事件记录: %1").arg(diCode));
+                }
+                else if (meterModel->isDataItemSupported(diCode))
+                {
+                    QVariant value = meterModel->getDataValue(diCode);
+                    ProtocolFrame response = m_protocolParser->buildReadResponse(requestFrame, value, diCode);
+                    sendResponse(response, meterModel);
+                    emit dataRead(diCode, value);
+                }
+                else
+                {
+                    // 数据项不支持：返回错误码 0x02（无请求数据）
+                    // 适用场景：单相表查询 B/C 相数据、查询不存在的数据标识等
+                    ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
+                    sendResponse(response, meterModel);
+                    emit protocolError(0x02, QStringLiteral("当前电表不支持数据项: %1").arg(diCode));
+                }
             }
-            else if (diCode.startsWith(QStringLiteral("0x03")) && !meterModel->isDataItemSupported(diCode))
+            else if ((requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::WriteData) ||
+                     (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::WriteAuthStatus) ||
+                     (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::RemoteControl))
             {
-                ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
+                ProtocolFrame response = m_protocolParser->buildWriteResponse(requestFrame, true);
                 sendResponse(response, meterModel);
-                emit protocolError(0x02, QStringLiteral("当前电表未启用该事件记录: %1").arg(diCode));
+                emit dataWritten(diCode, QVariant(), true);
             }
-            else if (meterModel->isDataItemSupported(diCode))
-            {
-                QVariant value = meterModel->getDataValue(diCode);
-                ProtocolFrame response = m_protocolParser->buildReadResponse(requestFrame, value, diCode);
-                sendResponse(response, meterModel);
-                emit dataRead(diCode, value);
-            }
-            else
-            {
-                // 数据项不支持：返回错误码 0x02（无请求数据）
-                // 适用场景：单相表查询 B/C 相数据、查询不存在的数据标识等
-                ProtocolFrame response = m_protocolParser->buildErrorResponse(requestFrame, 0x02);
-                sendResponse(response, meterModel);
-                emit protocolError(0x02, QStringLiteral("当前电表不支持数据项: %1").arg(diCode));
-            }
-        }
-        else if ((requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::WriteData) ||
-                 (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::WriteAuthStatus) ||
-                 (requestFrame.controlCode & 0x7F) == static_cast<quint8>(ControlCode::RemoteControl))
-        {
-            ProtocolFrame response = m_protocolParser->buildWriteResponse(requestFrame, true);
-            sendResponse(response, meterModel);
-            emit dataWritten(diCode, QVariant(), true);
         }
     }
 
-    // 队列中仍有待处理请求时，继续调度下一个响应
+    // 队列中仍有待处理请求时，按队首到期时间继续调度
     scheduleNextResponse();
 }
 
@@ -689,8 +701,7 @@ void ProtocolController::processReadRequest(const ProtocolFrame &frame, MeterMod
         return;
     }
 
-    m_pendingResponses.enqueue({frame, meterModel});
-    scheduleNextResponse();
+    enqueuePendingResponse(frame, meterModel);
 }
 
 void ProtocolController::processWriteAuthStatusRequest(const ProtocolFrame &frame, MeterModel *meterModel)
@@ -728,8 +739,7 @@ void ProtocolController::processWriteAuthStatusRequest(const ProtocolFrame &fram
 
         if (m_autoResponseEnabled)
         {
-            m_pendingResponses.enqueue({frame, meterModel});
-            scheduleNextResponse();
+            enqueuePendingResponse(frame, meterModel);
         }
 
         emit dataWritten(diCode, value, true);
@@ -803,8 +813,7 @@ void ProtocolController::processRemoteControlRequest(const ProtocolFrame &frame,
 
     if (m_autoResponseEnabled)
     {
-        m_pendingResponses.enqueue({frame, meterModel});
-        scheduleNextResponse();
+        enqueuePendingResponse(frame, meterModel);
     }
 }
 
@@ -915,8 +924,7 @@ void ProtocolController::processWriteRequest(const ProtocolFrame &frame, MeterMo
 
         if (m_autoResponseEnabled)
         {
-            m_pendingResponses.enqueue({frame, meterModel});
-            scheduleNextResponse();
+            enqueuePendingResponse(frame, meterModel);
         }
     }
     else
@@ -1029,6 +1037,30 @@ void ProtocolController::resetTransportState()
     m_pendingResponses.clear();
 }
 
+void ProtocolController::enqueuePendingResponse(const ProtocolFrame &frame, MeterModel *meterModel)
+{
+    constexpr int kMaxPendingResponses = 256;
+    if (m_pendingResponses.size() >= kMaxPendingResponses)
+    {
+        // 突发请求过多时丢弃最旧请求，避免队列与应答延迟无限增长
+        m_pendingResponses.dequeue();
+        const qint64 nowMs = m_clock.elapsed();
+        if (nowMs - m_lastQueueDropWarningMs >= 1000)
+        {
+            m_lastQueueDropWarningMs = nowMs;
+            LOG_WARNING(QStringLiteral("Pending response queue full (%1), dropping oldest request")
+                            .arg(kMaxPendingResponses));
+        }
+    }
+
+    PendingResponse pending;
+    pending.frame = frame;
+    pending.meterModel = meterModel;
+    pending.dueMs = m_clock.elapsed() + qMax(0, m_responseDelay);
+    m_pendingResponses.enqueue(pending);
+    scheduleNextResponse();
+}
+
 void ProtocolController::scheduleNextResponse()
 {
     if (!m_autoResponseEnabled || m_pendingResponses.isEmpty())
@@ -1036,8 +1068,11 @@ void ProtocolController::scheduleNextResponse()
         return;
     }
 
-    if (!m_responseTimer->isActive())
+    if (m_responseTimer->isActive())
     {
-        m_responseTimer->start(m_responseDelay);
+        return;
     }
+
+    const qint64 delayMs = qMax<qint64>(0, m_pendingResponses.head().dueMs - m_clock.elapsed());
+    m_responseTimer->start(static_cast<int>(delayMs));
 }

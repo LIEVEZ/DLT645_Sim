@@ -276,7 +276,12 @@ void MainWindow::attachMeterPersistence(MeterModel *meterModel)
 
     connect(meterModel, &MeterModel::dataChanged, this, [this, meterModel](const QString &diCode, const QVariant &value)
             {
-                if (m_meterDataStore->saveMeterData(meterModel))
+                if (diCode == QStringLiteral("0x04000401"))
+                {
+                    // 地址变化会切换到新表，由 addressChanged 分支提交完整快照
+                    return;
+                }
+                if (m_meterDataStore->saveMeterDataItem(meterModel, diCode, value))
                 {
                     LOG_INFO(QString("保存当前数据: 电表地址=%1, DI=%2, 值=%3")
                                  .arg(meterModel->getMeterAddress(), diCode, value.toString()));
@@ -285,7 +290,7 @@ void MainWindow::attachMeterPersistence(MeterModel *meterModel)
             {
                 if (m_meterDataStore->saveMeterData(meterModel))
                 {
-                    LOG_INFO(QString("当前电表数据已批量保存到数据库: 电表地址=%1")
+                    LOG_INFO(QString("当前电表数据已提交保存: 电表地址=%1")
                                  .arg(meterModel->getMeterAddress()));
                 } });
     connect(meterModel, &MeterModel::addressChanged, this,

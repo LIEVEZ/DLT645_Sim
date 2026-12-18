@@ -15,6 +15,7 @@
 #include <QListWidgetItem>
 #include <QPushButton>
 #include <QTextStream>
+#include <QTimer>
 #include <QVariant>
 #include <QVBoxLayout>
 
@@ -22,6 +23,11 @@ OperationLogWidget::OperationLogWidget(QWidget *parent)
     : QWidget(parent), m_logListWidget(new QListWidget(this)), m_filterEdit(new QLineEdit(this)), m_autoScrollCheckBox(new QCheckBox("自动滚动", this)), m_clearButton(new QPushButton("清空", this)), m_exportButton(new QPushButton("导出", this)), m_maxLogLines(10000), m_autoScrollEnabled(true), m_darkTheme(true)
 {
     setupUI();
+    // 高频通信日志先入队，按 100ms 批量刷新，避免逐条插入+滚动反复触发列表布局
+    m_flushTimer = new QTimer(this);
+    m_flushTimer->setSingleShot(true);
+    m_flushTimer->setInterval(100);
+    connect(m_flushTimer, &QTimer::timeout, this, &OperationLogWidget::flushPendingEntries);
 }
 
 OperationLogWidget::~OperationLogWidget()
@@ -66,26 +72,49 @@ void OperationLogWidget::setupUI()
     m_logListWidget->setObjectName(QStringLiteral("operationLogListWidget"));
     m_logListWidget->setSelectionMode(QAbstractItemView::NoSelection);
     m_logListWidget->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    // 条目均为单行等高文本：启用统一行高后，列表满 1 万条时每次追加+滚动不再触发全量布局
+    m_logListWidget->setUniformItemSizes(true);
     mainLayout->addWidget(m_logListWidget);
 }
 
 void OperationLogWidget::addLogEntry(const LogEntry &entry)
 {
-    addLogItem(entry);
+    m_pendingEntries.append(entry);
+    if (!m_flushTimer->isActive())
+    {
+        m_flushTimer->start();
+    }
+
+    emit logEntryAdded(entry);
+}
+
+void OperationLogWidget::flushPendingEntries()
+{
+    m_flushTimer->stop();
+    if (m_pendingEntries.isEmpty())
+    {
+        return;
+    }
+
+    m_logListWidget->setUpdatesEnabled(false);
+    for (const LogEntry &entry : m_pendingEntries)
+    {
+        addLogItem(entry);
+    }
+    m_pendingEntries.clear();
 
     // 检查是否超过最大行数
     while (m_logListWidget->count() > m_maxLogLines)
     {
         delete m_logListWidget->takeItem(0);
     }
+    m_logListWidget->setUpdatesEnabled(true);
 
     // 自动滚动到底部
     if (m_autoScrollEnabled)
     {
         m_logListWidget->scrollToBottom();
     }
-
-    emit logEntryAdded(entry);
 }
 
 void OperationLogWidget::addInfo(const QString &message)
@@ -120,6 +149,8 @@ void OperationLogWidget::addError(const QString &message)
 
 void OperationLogWidget::clearLogs()
 {
+    m_flushTimer->stop();
+    m_pendingEntries.clear();
     m_logListWidget->clear();
 }
 
@@ -141,6 +172,8 @@ void OperationLogWidget::onClearClicked()
 
 void OperationLogWidget::onExportClicked()
 {
+    flushPendingEntries();
+
     QString fileName = QFileDialog::getSaveFileName(this, "导出日志",
                                                     "operation_log.txt",
                                                     "文本文件 (*.txt);;所有文件 (*.*)");
@@ -175,6 +208,8 @@ void OperationLogWidget::onExportClicked()
 
 void OperationLogWidget::onFilterTextChanged(const QString &text)
 {
+    flushPendingEntries();
+
     QString filterText = text.toLower();
 
     for (int i = 0; i < m_logListWidget->count(); ++i)
@@ -203,6 +238,7 @@ void OperationLogWidget::addLogItem(const LogEntry &entry)
                        .arg(entry.timestamp.toString(QStringLiteral("HH:mm:ss")))
                        .arg(entry.category)
                        .arg(entry.message);
+    text.replace(QChar('\n'), QChar(' '));
 
     QListWidgetItem *item = new QListWidgetItem();
     item->setText(text);
@@ -262,6 +298,7 @@ void OperationLogWidget::applyLightTheme()
 
 void OperationLogWidget::applyTheme()
 {
+    flushPendingEntries();
     recolorAllItems();
 }
 

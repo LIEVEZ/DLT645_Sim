@@ -1763,6 +1763,9 @@ void DataTableWidget::populateCategory(const QString &category)
         return;
     }
 
+    // 大类（如最大需量全量约 1.5 万行）批量填充期间暂停重绘，避免逐行刷新界面
+    m_tableWidget->setUpdatesEnabled(false);
+
     const QString filterText = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
     const bool hasSearchFilter = !filterText.isEmpty();
     const QList<QString> codes = dataCodesForCategory(category);
@@ -1824,6 +1827,8 @@ void DataTableWidget::populateCategory(const QString &category)
         descItem->setFlags(descItem->flags() & ~Qt::ItemIsEditable);
         m_tableWidget->setItem(row, 4, descItem);
     }
+
+    m_tableWidget->setUpdatesEnabled(true);
 }
 
 QList<QString> DataTableWidget::dataCodesForCategory(const QString &category) const

@@ -1032,6 +1032,18 @@ void DeviceTreeWidget::onCustomContextMenuRequested(const QPoint &pos)
                                      { emit newMeterRequested(connectionAlias); });
             m_contextMenu->addAction(QIcon(":/icons/batch-new-meter.svg"), QStringLiteral("批量新建电表"), [this, connectionAlias]()
                                      { emit batchNewMeterRequested(connectionAlias); });
+            m_contextMenu->addAction(QIcon(":/icons/collapse.svg"), QStringLiteral("收起全部电表"), [this, connectionAlias]()
+                                     {
+                                         QTreeWidgetItem *connectionItem = findConnectionItem(connectionAlias);
+                                         if (!connectionItem)
+                                         {
+                                             return;
+                                         }
+                                         for (int i = 0; i < connectionItem->childCount(); ++i)
+                                         {
+                                             connectionItem->child(i)->setExpanded(false);
+                                         }
+                                     });
             m_contextMenu->addSeparator();
 
             if (isConnected)
@@ -1058,10 +1070,23 @@ void DeviceTreeWidget::onCustomContextMenuRequested(const QPoint &pos)
         case ItemType::Meter:
         {
             QString meterAlias = item->data(0, Qt::UserRole).toString();
+            QString connectionAlias = item->parent() ? item->parent()->data(0, Qt::UserRole).toString() : QString();
             m_contextMenu->addAction(QIcon(":/icons/read.svg"), "读取所有数据", [this, meterAlias]()
                                      { emit readAllDataRequested(meterAlias); });
             m_contextMenu->addAction(QIcon(":/icons/write.svg"), "批量设置", [this, meterAlias]()
                                      { emit batchSetDataRequested(meterAlias); });
+            m_contextMenu->addAction(QIcon(":/icons/collapse.svg"), QStringLiteral("收起全部分类"), [this, connectionAlias, meterAlias]()
+                                     {
+                                         QTreeWidgetItem *meterItem = findMeterItem(connectionAlias, meterAlias);
+                                         if (!meterItem)
+                                         {
+                                             return;
+                                         }
+                                         for (int i = 0; i < meterItem->childCount(); ++i)
+                                         {
+                                             meterItem->child(i)->setExpanded(false);
+                                         }
+                                     });
             m_contextMenu->addSeparator();
             m_contextMenu->addAction(QIcon(":/icons/settings.svg"), "事件记录设置", [this, meterAlias]()
                                      {

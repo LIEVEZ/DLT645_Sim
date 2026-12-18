@@ -1,11 +1,13 @@
 #ifndef METERDATASTORE_H
 #define METERDATASTORE_H
 
+#include <QMap>
 #include <QObject>
 #include <QSqlDatabase>
 #include <QVariant>
 
 class MeterModel;
+class MeterDataSaveWorker;
 
 class MeterDataStore : public QObject
 {
@@ -20,20 +22,22 @@ public:
     bool loadMeterData(MeterModel *meterModel);
     bool saveMeterData(const MeterModel *meterModel);
 
+    /**
+     * @brief 异步保存单个数据项（只更新一行，不重写整表快照）
+     * @return 已加入后台保存队列返回 true
+     */
+    bool saveMeterDataItem(const MeterModel *meterModel, const QString &diCode, const QVariant &value);
+
 private:
     bool initialize();
     bool createTables();
     bool tableExists(const QString &tableName) const;
-    bool ensureMeterTable(const QString &meterAddress);
     bool loadSnapshotFromTable(const QString &tableName, QMap<QString, QVariant> *snapshot) const;
-    QString tableNameForAddress(const QString &meterAddress) const;
-    QString quotedIdentifier(const QString &identifier) const;
-
-    QString serializeValue(const QVariant &value, int valueType) const;
-    QVariant deserializeValue(const QString &value, int valueType) const;
 
     QSqlDatabase m_database;
     QString m_connectionName;
+    QString m_databasePath;
+    MeterDataSaveWorker *m_saveWorker = nullptr;
 };
 
 #endif // METERDATASTORE_H

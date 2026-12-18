@@ -8,6 +8,7 @@
 #include "Utils/WindowBehavior.h"
 #include "Views/Common/FrameParseResultWidget.h"
 
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -25,13 +26,19 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace
 {
+    // 持续通信时限制保留的报文条数，避免消息列表和表格无限增长拖慢界面
+    constexpr int kMaxStoredMessages = 2000;
+    constexpr int kTrimMessageCount = 200;
+
     QString remoteControlCommandName(quint8 command)
     {
         switch (command)
@@ -136,6 +143,11 @@ CommunicationDialog::CommunicationDialog(const QString &connectionName, QWidget 
 {
     ui::hideOnMinimize(this);
     setupUI();
+    // 高频报文先入队，按 100ms 批量插入表格，避免每条报文都触发滚动布局
+    m_flushTimer = new QTimer(this);
+    m_flushTimer->setSingleShot(true);
+    m_flushTimer->setInterval(100);
+    connect(m_flushTimer, &QTimer::timeout, this, &CommunicationDialog::flushPendingMessages);
     setWindowTitle(QString("通信交互 - %1").arg(connectionName));
     setMinimumSize(1100, 720);
     if (parentWidget())
@@ -419,9 +431,6 @@ void CommunicationDialog::addMessage(const CommunicationMessage &message)
         return;
     }
 
-    m_messages.append(message);
-    const int messageIndex = m_messages.size() - 1;
-
     // 更新统计信息
     if (message.direction == MessageDirection::Transmit)
     {
@@ -444,62 +453,120 @@ void CommunicationDialog::addMessage(const CommunicationMessage &message)
         m_statistics.successRate = 100.0 * (totalFrames - m_statistics.errorFrames) / totalFrames;
     }
 
-    // 添加到表格
-    if (shouldShowMessage(message))
+    m_pendingMessages.append(message);
+    if (!m_flushTimer->isActive())
     {
-        int row = m_tableMessages->rowCount();
-        m_tableMessages->insertRow(row);
+        m_flushTimer->start();
+    }
+}
 
-        // 时间
-        QTableWidgetItem *timeItem = new QTableWidgetItem(
-            message.timestamp.toString("HH:mm:ss.zzz"));
-        timeItem->setTextAlignment(Qt::AlignCenter);
-        timeItem->setData(Qt::UserRole, messageIndex);
-        m_tableMessages->setItem(row, 0, timeItem);
+void CommunicationDialog::flushPendingMessages()
+{
+    m_flushTimer->stop();
+    if (m_pendingMessages.isEmpty())
+    {
+        return;
+    }
 
-        // 方向
-        QTableWidgetItem *dirItem = new QTableWidgetItem(getDirectionIcon(message.direction));
-        dirItem->setTextAlignment(Qt::AlignCenter);
-        m_tableMessages->setItem(row, 1, dirItem);
+    m_tableMessages->setUpdatesEnabled(false);
+    for (const CommunicationMessage &message : m_pendingMessages)
+    {
+        m_messages.append(message);
+        const quint64 messageSerial = m_firstMessageSerial + static_cast<quint64>(m_messages.size() - 1);
 
-        QTableWidgetItem *diItem = new QTableWidgetItem(displayMessageDiCode(message.fullFrame));
-        diItem->setTextAlignment(Qt::AlignCenter);
-        diItem->setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
-        m_tableMessages->setItem(row, 2, diItem);
-
-        QTableWidgetItem *descriptionItem = new QTableWidgetItem(getMessageDiDescription(message.fullFrame));
-        descriptionItem->setTextAlignment(Qt::AlignCenter);
-        m_tableMessages->setItem(row, 3, descriptionItem);
-
-        // 完整报文
-        QTableWidgetItem *frameItem = new QTableWidgetItem(
-            formatMessage(message, m_displayFormat));
-        frameItem->setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
-        m_tableMessages->setItem(row, 4, frameItem);
-
-        // 设置行颜色
-        if (message.type == MessageType::Error)
+        // 添加到表格
+        if (shouldShowMessage(message))
         {
-            for (int col = 0; col < m_tableMessages->columnCount(); ++col)
+            int row = m_tableMessages->rowCount();
+            m_tableMessages->insertRow(row);
+
+            // 时间
+            QTableWidgetItem *timeItem = new QTableWidgetItem(
+                message.timestamp.toString("HH:mm:ss.zzz"));
+            timeItem->setTextAlignment(Qt::AlignCenter);
+            timeItem->setData(Qt::UserRole, QVariant::fromValue(messageSerial));
+            m_tableMessages->setItem(row, 0, timeItem);
+
+            // 方向
+            QTableWidgetItem *dirItem = new QTableWidgetItem(getDirectionIcon(message.direction));
+            dirItem->setTextAlignment(Qt::AlignCenter);
+            m_tableMessages->setItem(row, 1, dirItem);
+
+            QTableWidgetItem *diItem = new QTableWidgetItem(displayMessageDiCode(message.fullFrame));
+            diItem->setTextAlignment(Qt::AlignCenter);
+            diItem->setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
+            m_tableMessages->setItem(row, 2, diItem);
+
+            QTableWidgetItem *descriptionItem = new QTableWidgetItem(getMessageDiDescription(message.fullFrame));
+            descriptionItem->setTextAlignment(Qt::AlignCenter);
+            m_tableMessages->setItem(row, 3, descriptionItem);
+
+            // 完整报文
+            QTableWidgetItem *frameItem = new QTableWidgetItem(
+                formatMessage(message, m_displayFormat));
+            frameItem->setFont(QFont(QStringLiteral("Microsoft YaHei UI"), 9));
+            m_tableMessages->setItem(row, 4, frameItem);
+
+            // 设置行颜色
+            if (message.type == MessageType::Error)
             {
-                m_tableMessages->item(row, col)->setBackground(QColor(255, 200, 200));
+                for (int col = 0; col < m_tableMessages->columnCount(); ++col)
+                {
+                    m_tableMessages->item(row, col)->setBackground(QColor(255, 200, 200));
+                }
             }
         }
 
-        // 自动滚动
-        if (m_autoScroll)
+        emit messageAdded(message);
+    }
+    m_pendingMessages.clear();
+
+    if (m_messages.size() > kMaxStoredMessages)
+    {
+        trimOldestMessages();
+    }
+    m_tableMessages->setUpdatesEnabled(true);
+
+    // 自动滚动
+    if (m_autoScroll)
+    {
+        m_tableMessages->scrollToBottom();
+    }
+    updateStatistics();
+}
+
+void CommunicationDialog::trimOldestMessages()
+{
+    const int removeCount = qMin(m_messages.size() - kMaxStoredMessages + kTrimMessageCount,
+                                 m_messages.size());
+    m_messages.erase(m_messages.begin(), m_messages.begin() + removeCount);
+    m_firstMessageSerial += static_cast<quint64>(removeCount);
+
+    // 表格行按时间升序排列，移除对应已过期报文的前若干行
+    int rowsToRemove = 0;
+    while (rowsToRemove < m_tableMessages->rowCount())
+    {
+        QTableWidgetItem *timeItem = m_tableMessages->item(rowsToRemove, 0);
+        if (!timeItem || timeItem->data(Qt::UserRole).toULongLong() >= m_firstMessageSerial)
         {
-            m_tableMessages->scrollToBottom();
+            break;
         }
+        ++rowsToRemove;
     }
 
-    updateStatistics();
-    emit messageAdded(message);
+    if (rowsToRemove > 0)
+    {
+        QSignalBlocker blocker(m_tableMessages);
+        m_tableMessages->model()->removeRows(0, rowsToRemove);
+    }
 }
 
 void CommunicationDialog::clearAllMessages()
 {
+    m_flushTimer->stop();
+    m_pendingMessages.clear();
     m_messages.clear();
+    m_firstMessageSerial = 0;
     m_tableMessages->setRowCount(0);
     m_detailWidget->clearResult();
 
@@ -515,6 +582,8 @@ CommunicationStatistics CommunicationDialog::getStatistics() const
 
 bool CommunicationDialog::exportMessages(const QString &filePath)
 {
+    flushPendingMessages();
+
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
     {
@@ -574,6 +643,8 @@ void CommunicationDialog::togglePause()
 
 void CommunicationDialog::refreshMessageList()
 {
+    flushPendingMessages();
+
     m_tableMessages->setRowCount(0);
 
     for (int index = 0; index < m_messages.size(); ++index)
@@ -587,7 +658,7 @@ void CommunicationDialog::refreshMessageList()
             QTableWidgetItem *timeItem = new QTableWidgetItem(
                 message.timestamp.toString("HH:mm:ss.zzz"));
             timeItem->setTextAlignment(Qt::AlignCenter);
-            timeItem->setData(Qt::UserRole, index);
+            timeItem->setData(Qt::UserRole, QVariant::fromValue(m_firstMessageSerial + static_cast<quint64>(index)));
             m_tableMessages->setItem(row, 0, timeItem);
 
             QTableWidgetItem *dirItem = new QTableWidgetItem(getDirectionIcon(message.direction));
@@ -681,10 +752,17 @@ void CommunicationDialog::onMessageSelectionChanged()
         return;
     }
 
-    const int messageIndex = timeItem->data(Qt::UserRole).toInt();
-    if (messageIndex >= 0 && messageIndex < m_messages.size())
+    const quint64 messageSerial = timeItem->data(Qt::UserRole).toULongLong();
+    if (messageSerial < m_firstMessageSerial)
     {
-        updateMessageDetail(messageIndex);
+        m_detailWidget->clearResult();
+        return;
+    }
+
+    const quint64 relativeIndex = messageSerial - m_firstMessageSerial;
+    if (relativeIndex < static_cast<quint64>(m_messages.size()))
+    {
+        updateMessageDetail(static_cast<int>(relativeIndex));
     }
 }
 
