@@ -20,6 +20,19 @@ struct FrameParseCard;
 namespace DLT645ValueFormatter
 {
     /**
+     * @brief 判断是否为时区表/日时段表块数据标识
+     */
+    bool isRateScheduleBlockDi(const QString &diCode);
+
+    /**
+     * @brief 生成费率时段时区表/日时段表的逐项解析文本
+     * @param diCode 数据标识代码
+     * @param payload 载荷数据（已减 0x33，线上顺序）
+     * @return 解析文本，失败返回空字符串
+     */
+    QString rateScheduleBreakdownLines(const QString &diCode, const QByteArray &payload);
+
+    /**
      * @brief 解码数据项的值
      * @param meterModel 电表模型
      * @param diCode 数据标识代码

@@ -46,6 +46,130 @@ bool isCoverEventDi(const QString &diCode)
            diCode.startsWith(QStringLiteral("0x03300E"));
 }
 
+enum class RateScheduleDiKind
+{
+    None,
+    YearZoneTable,
+    DayScheduleTable
+};
+
+RateScheduleDiKind rateScheduleDiKind(const QString &diCode)
+{
+    if (diCode == QStringLiteral("0x04010000") || diCode == QStringLiteral("0x04020000"))
+    {
+        return RateScheduleDiKind::YearZoneTable;
+    }
+    if (diCode.size() == 10 &&
+        (diCode.startsWith(QStringLiteral("0x040100")) || diCode.startsWith(QStringLiteral("0x040200"))))
+    {
+        bool ok = false;
+        const int tableIndex = diCode.mid(8, 2).toInt(&ok, 16);
+        if (ok && tableIndex >= 1 && tableIndex <= 8)
+        {
+            return RateScheduleDiKind::DayScheduleTable;
+        }
+    }
+    return RateScheduleDiKind::None;
+}
+
+bool parseScheduleBcdByte(quint8 byte, int *value)
+{
+    const int high = (byte >> 4) & 0x0F;
+    const int low = byte & 0x0F;
+    if (high > 9 || low > 9)
+    {
+        return false;
+    }
+    if (value)
+    {
+        *value = high * 10 + low;
+    }
+    return true;
+}
+
+struct RateScheduleDecodedEntry
+{
+    QByteArray wireBytes;
+    QString entryText;
+    QString description;
+};
+
+bool decodeRateScheduleEntries(const QString &diCode,
+                               const QByteArray &payload,
+                               QList<RateScheduleDecodedEntry> *entries)
+{
+    if (!entries)
+    {
+        return false;
+    }
+    entries->clear();
+
+    const RateScheduleDiKind kind = rateScheduleDiKind(diCode);
+    if (kind == RateScheduleDiKind::None || payload.isEmpty() || payload.size() % 3 != 0)
+    {
+        return false;
+    }
+
+    for (int offset = 0; offset + 2 < payload.size(); offset += 3)
+    {
+        const quint8 wire0 = static_cast<quint8>(payload.at(offset));
+        const quint8 wire1 = static_cast<quint8>(payload.at(offset + 1));
+        const quint8 wire2 = static_cast<quint8>(payload.at(offset + 2));
+
+        int first = 0;
+        int second = 0;
+        int third = 0;
+        if (!parseScheduleBcdByte(wire2, &first) ||
+            !parseScheduleBcdByte(wire1, &second) ||
+            !parseScheduleBcdByte(wire0, &third))
+        {
+            return false;
+        }
+
+        RateScheduleDecodedEntry entry;
+        entry.wireBytes = payload.mid(offset, 3);
+        if (kind == RateScheduleDiKind::YearZoneTable)
+        {
+            const int month = first;
+            const int day = second;
+            const int tableIndex = third;
+            if (month < 1 || month > 12 || day < 1 || day > 31 || tableIndex < 1)
+            {
+                return false;
+            }
+            entry.entryText = QStringLiteral("%1%2%3")
+                                  .arg(month, 2, 10, QChar('0'))
+                                  .arg(day, 2, 10, QChar('0'))
+                                  .arg(tableIndex, 2, 10, QChar('0'));
+            entry.description = QStringLiteral("%1月%2日 → 日时段表%3")
+                                    .arg(month, 2, 10, QChar('0'))
+                                    .arg(day, 2, 10, QChar('0'))
+                                    .arg(tableIndex);
+        }
+        else
+        {
+            const int hour = first;
+            const int minute = second;
+            const int rate = third;
+            if (hour > 23 || minute > 59 || rate < 1)
+            {
+                return false;
+            }
+            entry.entryText = QStringLiteral("%1%2%3")
+                                  .arg(hour, 2, 10, QChar('0'))
+                                  .arg(minute, 2, 10, QChar('0'))
+                                  .arg(rate, 2, 10, QChar('0'));
+            entry.description = QStringLiteral("%1:%2 → 费率%3")
+                                    .arg(hour, 2, 10, QChar('0'))
+                                    .arg(minute, 2, 10, QChar('0'))
+                                    .arg(rate);
+        }
+        entries->append(entry);
+    }
+
+    return !entries->isEmpty();
+}
+
 QString inferredUnitForDi(const QString &diCode, int fieldIndex)
 {
     if (isCoverEventDi(diCode) && isHistoryItem(diCode) && fieldIndex >= 2)
@@ -226,12 +350,71 @@ QList<FrameParseCard> buildFreezeEnergyBlockCards(const MeterModel *meterModel, 
 namespace DLT645ValueFormatter
 {
 
+bool isRateScheduleBlockDi(const QString &diCode)
+{
+    return rateScheduleDiKind(diCode) != RateScheduleDiKind::None;
+}
+
+QString rateScheduleBreakdownLines(const QString &diCode, const QByteArray &payload)
+{
+    QList<RateScheduleDecodedEntry> entries;
+    if (!decodeRateScheduleEntries(diCode, payload, &entries))
+    {
+        return QString();
+    }
+
+    const bool isYearZone = rateScheduleDiKind(diCode) == RateScheduleDiKind::YearZoneTable;
+    QStringList lines;
+    lines.append(QStringLiteral("共 %1 项%2")
+                     .arg(entries.size())
+                     .arg(isYearZone ? QStringLiteral("时区记录") : QStringLiteral("日时段记录")));
+    for (int i = 0; i < entries.size(); ++i)
+    {
+        const RateScheduleDecodedEntry &entry = entries.at(i);
+        lines.append(QStringLiteral("%1 --- 第%2项: %3 (%4)")
+                         .arg(DLT645FrameFormatter::formatHex(entry.wireBytes))
+                         .arg(i + 1)
+                         .arg(entry.description, entry.entryText));
+    }
+    return lines.join(QStringLiteral("\n"));
+}
+
 QString decodedValueForItem(const MeterModel *meterModel,
                             const QString &diCode,
                             const QByteArray &payload,
                             QString *descriptionOut,
                             QString *unitOut)
 {
+    if (isRateScheduleBlockDi(diCode))
+    {
+        QList<RateScheduleDecodedEntry> entries;
+        if (decodeRateScheduleEntries(diCode, payload, &entries))
+        {
+            if (meterModel)
+            {
+                const DataItem item = meterModel->getDataItem(diCode);
+                if (!item.diCode.isEmpty())
+                {
+                    if (descriptionOut)
+                    {
+                        *descriptionOut = item.description;
+                    }
+                    if (unitOut)
+                    {
+                        *unitOut = item.unit;
+                    }
+                }
+            }
+
+            QStringList summaries;
+            for (const RateScheduleDecodedEntry &entry : entries)
+            {
+                summaries.append(entry.description);
+            }
+            return summaries.join(QStringLiteral("，"));
+        }
+    }
+
     QString decoded = DLT645DataHelper::decodePayloadForItem(meterModel, diCode, payload, descriptionOut, unitOut);
 
     if (!decoded.isEmpty() && decoded != BCDHelper::bytesToHexString(payload))

@@ -141,7 +141,8 @@ void MainWindow::setupConnections()
             {
                 updateConnectionStatus(m_viewModel->isConnected());
                 updateCommunicationDialogState();
-                updateMasterQueryDialogState(); });
+                updateMasterQueryDialogState();
+                updateRateScheduleConfigDialogState(); });
     // 连接通信状态信号
     connect(m_connectionManager, &ConnectionManager::connectionStateChanged,
             this, &MainWindow::onConnectionStateChanged);
@@ -247,6 +248,11 @@ void MainWindow::setupMenuBar()
     dataItemManualAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+H")));
     dataItemManualAction->setIcon(QIcon(QStringLiteral(":/icons/manual.svg")));
     connect(dataItemManualAction, &QAction::triggered, this, &MainWindow::onDataItemManualDialog);
+
+    QAction *rateScheduleConfigAction = toolsMenu->addAction(QStringLiteral("费率时段配置(&R)"));
+    rateScheduleConfigAction->setToolTip(QStringLiteral("生成费率时段配置写帧"));
+    rateScheduleConfigAction->setIcon(QIcon(QStringLiteral(":/icons/settings.svg")));
+    connect(rateScheduleConfigAction, &QAction::triggered, this, &MainWindow::onRateScheduleConfigDialog);
 
     // 帮助菜单
     QMenu *helpMenu = menuBar->addMenu(QStringLiteral("帮助(&H)"));

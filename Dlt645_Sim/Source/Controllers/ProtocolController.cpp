@@ -208,7 +208,8 @@ ProtocolController::ProtocolController(QObject *parent)
       m_autoResponseEnabled(true),
       m_responseDelay(100),
       m_hasMeter(false),
-      m_responseTimer(new QTimer(this))
+      m_responseTimer(new QTimer(this)),
+      m_unrecognizedFlushTimer(new QTimer(this))
 {
     m_clock.start();
 
@@ -217,6 +218,11 @@ ProtocolController::ProtocolController(QObject *parent)
 
     m_responseTimer->setSingleShot(true);
     connect(m_responseTimer, &QTimer::timeout, this, &ProtocolController::onResponseTimerTimeout);
+
+    // 非 DLT645 字节按短暂静默聚合后再上报，避免串口逐字节到达时被拆成多条单字节日志
+    m_unrecognizedFlushTimer->setSingleShot(true);
+    m_unrecognizedFlushTimer->setInterval(80);
+    connect(m_unrecognizedFlushTimer, &QTimer::timeout, this, &ProtocolController::flushUnrecognizedData);
 }
 
 ProtocolController::~ProtocolController()
@@ -224,6 +230,10 @@ ProtocolController::~ProtocolController()
     if (m_responseTimer)
     {
         m_responseTimer->stop();
+    }
+    if (m_unrecognizedFlushTimer)
+    {
+        m_unrecognizedFlushTimer->stop();
     }
 }
 
@@ -365,8 +375,16 @@ void ProtocolController::processReceivedData(const QByteArray &data)
 
     ProtocolFrame frame;
     QByteArray rawFrame;
-    while (tryTakeNextReceivedFrame(frame, rawFrame))
+    QByteArray discardedBytes;
+    while (tryTakeNextReceivedFrame(frame, rawFrame, discardedBytes))
     {
+        if (!discardedBytes.isEmpty())
+        {
+            m_unrecognizedBuffer.append(discardedBytes);
+            discardedBytes.clear();
+        }
+        // 先输出非 DLT645 字节，再输出其后的合法帧，保持日志顺序
+        flushUnrecognizedData();
         emit frameReceived(frame, rawFrame);
 
         const quint8 controlCode = frame.controlCode & 0x7F;
@@ -438,11 +456,16 @@ void ProtocolController::processReceivedData(const QByteArray &data)
             processRemoteControlRequest(frame, requestMeterModel);
         }
     }
+
+    if (!discardedBytes.isEmpty())
+    {
+        appendUnrecognizedData(discardedBytes);
+    }
 }
 
-bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArray &rawFrame)
+bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArray &rawFrame, QByteArray &discardedBytes)
 {
-    auto trimBufferForFrame = [this]() -> bool
+    auto trimBufferForFrame = [this, &discardedBytes]() -> bool
     {
         while (!m_receiveBuffer.isEmpty())
         {
@@ -469,12 +492,12 @@ bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArr
                 else if (trailingFECount > 0)
                 {
                     const int invalidCount = m_receiveBuffer.size() - trailingFECount;
-                    LOG_WARNING(QString("Discarding %1 invalid byte(s) before DLT645 prefix bytes").arg(invalidCount));
+                    discardedBytes.append(m_receiveBuffer.left(invalidCount));
                     m_receiveBuffer = m_receiveBuffer.right(qMin(trailingFECount, 4));
                 }
                 else
                 {
-                    LOG_WARNING(QString("No DLT645 start flag found, clearing %1 invalid byte(s)").arg(m_receiveBuffer.size()));
+                    discardedBytes.append(m_receiveBuffer);
                     m_receiveBuffer.clear();
                 }
                 return false;
@@ -489,7 +512,7 @@ bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArr
 
             if (framePrefixIndex > 0)
             {
-                LOG_WARNING(QString("Discarding %1 invalid leading byte(s) before DLT645 frame").arg(framePrefixIndex));
+                discardedBytes.append(m_receiveBuffer.left(framePrefixIndex));
                 m_receiveBuffer.remove(0, framePrefixIndex);
                 continue;
             }
@@ -522,7 +545,7 @@ bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArr
 
         if (static_cast<quint8>(m_receiveBuffer[startIndex + 7]) != 0x68)
         {
-            LOG_WARNING(QString("Invalid DLT645 second start flag, resynchronizing buffer"));
+            discardedBytes.append(m_receiveBuffer.left(startIndex + 1));
             m_receiveBuffer.remove(0, startIndex + 1);
             continue;
         }
@@ -540,7 +563,7 @@ bool ProtocolController::tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArr
         frame = m_protocolParser->parseFrame(rawFrame);
         if (!frame.isValid() || !frame.checksumValid)
         {
-            LOG_WARNING(QString("Failed to parse complete DLT645 frame (invalid structure or checksum), resynchronizing buffer"));
+            discardedBytes.append(rawFrame.left(startIndex + 1));
             m_receiveBuffer.remove(0, startIndex + 1);
             continue;
         }
@@ -844,56 +867,81 @@ void ProtocolController::processWriteRequest(const ProtocolFrame &frame, MeterMo
     }
 
     // 标准写数据帧数据域：DI(4) + 权限PA(1) + 密码(3) + 操作者代码(4) + 数据
-    QByteArray valueBytes = frame.dataField.mid(kWriteValueOffset);
+    const QByteArray wireValueBytes = frame.dataField.mid(kWriteValueOffset);
+    QByteArray valueBytes = wireValueBytes;
     QVariant value;
 
-    std::reverse(valueBytes.begin(), valueBytes.end());
-    for (int i = 0; i < valueBytes.size(); ++i)
+    const bool isRateScheduleBlockDi =
+        diCode.size() == 10 &&
+        (diCode.startsWith(QStringLiteral("0x040100")) || diCode.startsWith(QStringLiteral("0x040200")));
+    if (isRateScheduleBlockDi && !wireValueBytes.isEmpty() && wireValueBytes.size() % 3 == 0)
     {
-        quint8 byte = static_cast<quint8>(valueBytes[i]);
-        byte -= 0x33;
-        valueBytes[i] = byte;
-    }
-
-    if (diCode == "0x04000701" ||
-        diCode == "0x04000702" ||
-        diCode == "0x04000703" ||
-        diCode == "0x04000704" ||
-        diCode == "0x04000705" ||
-        diCode == QStringLiteral("0x1C0104CD"))
-    {
-        if (valueBytes.size() >= 1)
+        // 费率时段块 DI 每项 3 字节单独低字节在前发送，需按项还原
+        QVariantList entries;
+        entries.reserve(wireValueBytes.size() / 3);
+        for (int offset = 0; offset + 2 < wireValueBytes.size(); offset += 3)
         {
-            value = static_cast<int>(static_cast<quint8>(valueBytes[0]));
+            const quint8 byte0 = static_cast<quint8>(static_cast<quint8>(wireValueBytes.at(offset)) - 0x33);
+            const quint8 byte1 = static_cast<quint8>(static_cast<quint8>(wireValueBytes.at(offset + 1)) - 0x33);
+            const quint8 byte2 = static_cast<quint8>(static_cast<quint8>(wireValueBytes.at(offset + 2)) - 0x33);
+            QByteArray entry;
+            entry.append(static_cast<char>(byte2));
+            entry.append(static_cast<char>(byte1));
+            entry.append(static_cast<char>(byte0));
+            entries.append(QString::fromLatin1(entry.toHex()).toUpper());
         }
+        value = entries;
     }
-    else if (!valueBytes.isEmpty())
+    else
     {
-        // 按数据项 format 解码写入值，保证小数位与读路径对称
-        // （旧实现固定按 2 位小数，写电压/电流等会存错值）
-        QString format;
-        int decimalPlaces = 0;
-        if (meterModel)
+        std::reverse(valueBytes.begin(), valueBytes.end());
+        for (int i = 0; i < valueBytes.size(); ++i)
         {
-            const DataItem dataItem = meterModel->getDataItemRaw(diCode);
-            format = dataItem.format;
-            decimalPlaces = dataItem.decimalPlaces;
+            quint8 byte = static_cast<quint8>(valueBytes[i]);
+            byte -= 0x33;
+            valueBytes[i] = byte;
         }
 
-        const QString decoded = DLT645DataHelper::decodePayloadByFormat(valueBytes, format, decimalPlaces);
-        bool numericOk = false;
-        const double numericValue = decoded.toDouble(&numericOk);
-        if (numericOk)
+        if (diCode == "0x04000701" ||
+            diCode == "0x04000702" ||
+            diCode == "0x04000703" ||
+            diCode == "0x04000704" ||
+            diCode == "0x04000705" ||
+            diCode == QStringLiteral("0x1C0104CD"))
         {
-            value = numericValue;
+            if (valueBytes.size() >= 1)
+            {
+                value = static_cast<int>(static_cast<quint8>(valueBytes[0]));
+            }
         }
-        else if (!decoded.isEmpty())
+        else if (!valueBytes.isEmpty())
         {
-            value = decoded;
-        }
-        else if (valueBytes.size() >= 4)
-        {
-            value = BCDHelper::bcdToDecimal(valueBytes, decimalPlaces);
+            // 按数据项 format 解码写入值，保证小数位与读路径对称
+            // （旧实现固定按 2 位小数，写电压/电流等会存错值）
+            QString format;
+            int decimalPlaces = 0;
+            if (meterModel)
+            {
+                const DataItem dataItem = meterModel->getDataItemRaw(diCode);
+                format = dataItem.format;
+                decimalPlaces = dataItem.decimalPlaces;
+            }
+
+            const QString decoded = DLT645DataHelper::decodePayloadByFormat(valueBytes, format, decimalPlaces);
+            bool numericOk = false;
+            const double numericValue = decoded.toDouble(&numericOk);
+            if (numericOk)
+            {
+                value = numericValue;
+            }
+            else if (!decoded.isEmpty())
+            {
+                value = decoded;
+            }
+            else if (valueBytes.size() >= 4)
+            {
+                value = BCDHelper::bcdToDecimal(valueBytes, decimalPlaces);
+            }
         }
     }
 
@@ -1032,9 +1080,42 @@ bool ProtocolController::sendTransportData(const QByteArray &data)
 
 void ProtocolController::resetTransportState()
 {
+    flushUnrecognizedData();
     m_receiveBuffer.clear();
     m_responseTimer->stop();
     m_pendingResponses.clear();
+}
+
+void ProtocolController::appendUnrecognizedData(const QByteArray &data)
+{
+    if (data.isEmpty())
+    {
+        return;
+    }
+
+    m_unrecognizedBuffer.append(data);
+    constexpr int kMaxUnrecognizedChunk = 256;
+    if (m_unrecognizedBuffer.size() >= kMaxUnrecognizedChunk)
+    {
+        flushUnrecognizedData();
+        return;
+    }
+
+    // 每次收到新字节重新计时，按静默间隔聚合成一条完整数据
+    m_unrecognizedFlushTimer->start();
+}
+
+void ProtocolController::flushUnrecognizedData()
+{
+    m_unrecognizedFlushTimer->stop();
+    if (m_unrecognizedBuffer.isEmpty())
+    {
+        return;
+    }
+
+    const QByteArray data = m_unrecognizedBuffer;
+    m_unrecognizedBuffer.clear();
+    emit unrecognizedDataReceived(data);
 }
 
 void ProtocolController::enqueuePendingResponse(const ProtocolFrame &frame, MeterModel *meterModel)

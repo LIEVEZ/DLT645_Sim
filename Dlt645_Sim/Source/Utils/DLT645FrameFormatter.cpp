@@ -627,68 +627,87 @@ FrameParseSection buildDetailedFrameSection(const QByteArray &frame,
             }
             if (isWriteDataRequest && !payload.isEmpty())
             {
-                QString writeDescription = description;
-                QString writeUnit = unit;
-                QString decodedWriteValue = DLT645ValueFormatter::decodedValueForItem(
-                    meterModel, diCode, payload, &writeDescription, &writeUnit);
-                if (decodedWriteValue.isEmpty())
+                const QString scheduleBreakdown = DLT645ValueFormatter::rateScheduleBreakdownLines(diCode, payload);
+                if (!scheduleBreakdown.isEmpty())
                 {
-                    decodedWriteValue = DLT645FrameFormatter::formatHex(payload);
+                    detailText += annotatedLine(DLT645FrameFormatter::formatHex(payload),
+                                                QStringLiteral("写入值"),
+                                                QStringLiteral("共 %1 项").arg(payload.size() / 3)) + QStringLiteral("\n");
+                    detailText += scheduleBreakdown + QStringLiteral("\n");
                 }
-
-                detailText += annotatedLine(DLT645FrameFormatter::formatHex(payload),
-                                            QStringLiteral("写入值"),
-                                            appendUnit(decodedWriteValue, writeUnit)) + QStringLiteral("\n");
-
-                QByteArray bitPayload = payload;
-                if (bitPayload.size() == 1 && StatusWordBitCatalog::isStatusWordCode(diCode))
+                else
                 {
-                    // 写入状态字时常见只携带低字节，补零后复用 2 字节位解析。
-                    bitPayload.append(static_cast<char>(0x00));
-                }
-                const QStringList bitLines = StatusWordBitCatalog::detailLinesForPayload(diCode, bitPayload);
-                if (!bitLines.isEmpty())
-                {
-                    detailText += bitLines.join(QStringLiteral("\n")) + QStringLiteral("\n");
+                    QString writeDescription = description;
+                    QString writeUnit = unit;
+                    QString decodedWriteValue = DLT645ValueFormatter::decodedValueForItem(
+                        meterModel, diCode, payload, &writeDescription, &writeUnit);
+                    if (decodedWriteValue.isEmpty())
+                    {
+                        decodedWriteValue = DLT645FrameFormatter::formatHex(payload);
+                    }
+
+                    detailText += annotatedLine(DLT645FrameFormatter::formatHex(payload),
+                                                QStringLiteral("写入值"),
+                                                appendUnit(decodedWriteValue, writeUnit)) + QStringLiteral("\n");
+
+                    QByteArray bitPayload = payload;
+                    if (bitPayload.size() == 1 && StatusWordBitCatalog::isStatusWordCode(diCode))
+                    {
+                        // 写入状态字时常见只携带低字节，补零后复用 2 字节位解析。
+                        bitPayload.append(static_cast<char>(0x00));
+                    }
+                    const QStringList bitLines = StatusWordBitCatalog::detailLinesForPayload(diCode, bitPayload);
+                    if (!bitLines.isEmpty())
+                    {
+                        detailText += bitLines.join(QStringLiteral("\n")) + QStringLiteral("\n");
+                    }
                 }
             }
             else if (!payload.isEmpty())
             {
-                const QString blockBreakdown = DLT645ValueFormatter::blockByteBreakdownLines(meterModel, diCode, payload);
-                if (!blockBreakdown.isEmpty())
+                const QString scheduleBreakdown = DLT645ValueFormatter::rateScheduleBreakdownLines(diCode, payload);
+                if (!scheduleBreakdown.isEmpty())
                 {
-                    detailText += blockBreakdown + QStringLiteral("\n");
-                }
-                else if (!format.isEmpty())
-                {
-                    const QString decodedValue = DLT645ValueFormatter::decodedValueForItem(meterModel, diCode, payload, &description, &unit);
-                    const QString breakdown = DLT645ValueFormatter::byteBreakdownLines(diCode, payload, format, decodedValue, unit, description);
-                    if (!breakdown.isEmpty())
-                    {
-                        detailText += breakdown + QStringLiteral("\n");
-                    }
+                    detailText += scheduleBreakdown + QStringLiteral("\n");
                 }
                 else
                 {
-                    const QList<FrameParseCard> blockCards = DLT645ValueFormatter::buildBlockDecodeCards(meterModel, diCode, payload);
-                    if (!blockCards.isEmpty())
+                    const QString blockBreakdown = DLT645ValueFormatter::blockByteBreakdownLines(meterModel, diCode, payload);
+                    if (!blockBreakdown.isEmpty())
                     {
-                        for (const FrameParseCard &card : blockCards)
+                        detailText += blockBreakdown + QStringLiteral("\n");
+                    }
+                    else if (!format.isEmpty())
+                    {
+                        const QString decodedValue = DLT645ValueFormatter::decodedValueForItem(meterModel, diCode, payload, &description, &unit);
+                        const QString breakdown = DLT645ValueFormatter::byteBreakdownLines(diCode, payload, format, decodedValue, unit, description);
+                        if (!breakdown.isEmpty())
                         {
-                            detailText += annotatedLine(card.detail.section(QStringLiteral("原始HEX: "), 1, 1).trimmed(),
-                                                        card.title,
-                                                        card.value) + QStringLiteral("\n");
+                            detailText += breakdown + QStringLiteral("\n");
                         }
                     }
                     else
                     {
-                        QString decodeDescription = description;
-                        QString decodeUnit = unit;
-                        const QString decodedValue = DLT645ValueFormatter::decodedValueForItem(meterModel, diCode, payload, &decodeDescription, &decodeUnit);
-                        detailText += annotatedLine(DLT645FrameFormatter::formatHex(payload),
-                                                    decodeDescription.isEmpty() ? QStringLiteral("数据值") : decodeDescription,
-                                                    appendUnit(decodedValue.isEmpty() ? DLT645FrameFormatter::formatHex(payload) : decodedValue,
-                                                               decodeUnit)) + QStringLiteral("\n");
+                        const QList<FrameParseCard> blockCards = DLT645ValueFormatter::buildBlockDecodeCards(meterModel, diCode, payload);
+                        if (!blockCards.isEmpty())
+                        {
+                            for (const FrameParseCard &card : blockCards)
+                            {
+                                detailText += annotatedLine(card.detail.section(QStringLiteral("原始HEX: "), 1, 1).trimmed(),
+                                                            card.title,
+                                                            card.value) + QStringLiteral("\n");
+                            }
+                        }
+                        else
+                        {
+                            QString decodeDescription = description;
+                            QString decodeUnit = unit;
+                            const QString decodedValue = DLT645ValueFormatter::decodedValueForItem(meterModel, diCode, payload, &decodeDescription, &decodeUnit);
+                            detailText += annotatedLine(DLT645FrameFormatter::formatHex(payload),
+                                                        decodeDescription.isEmpty() ? QStringLiteral("数据值") : decodeDescription,
+                                                        appendUnit(decodedValue.isEmpty() ? DLT645FrameFormatter::formatHex(payload) : decodedValue,
+                                                                   decodeUnit)) + QStringLiteral("\n");
+                        }
                     }
                 }
             }

@@ -39,6 +39,7 @@ class QSplitter;
 class QStackedWidget;
 class QTimer;
 class QueryFrameDialog;
+class RateScheduleConfigDialog;
 class SerialController;
 class TcpController;
 
@@ -71,6 +72,8 @@ private slots:
     void onMasterQueryDialogClosed();
     void onQueryFrameGenerator();
     void onQueryFrameDialogClosed();
+    void onRateScheduleConfigDialog();
+    void onRateScheduleConfigDialogClosed();
     void onFrameParseDialog();
     void onDataItemManualDialog();
     void onMeterPasswordGenerator();
@@ -110,6 +113,7 @@ private:
     void updateCommunicationDialogState();
     void updateMasterQueryDialogState();
     void updateQueryFrameDialogState();
+    void updateRateScheduleConfigDialogState();
     void updateFrameParseDialogState();
     DeviceTreeWidget *deviceTreeWidget() const;
     QStringList collectMeterAddresses() const;
@@ -166,6 +170,7 @@ private:
     MasterQueryDialog *m_masterQueryDialog;
     MeterPasswordDialog *m_meterPasswordDialog;
     QueryFrameDialog *m_queryFrameDialog;
+    RateScheduleConfigDialog *m_rateScheduleConfigDialog;
     FrameParseDialog *m_frameParseDialog;
     DataItemManualDialog *m_dataItemManualDialog;
     MeterDataStore *m_meterDataStore;

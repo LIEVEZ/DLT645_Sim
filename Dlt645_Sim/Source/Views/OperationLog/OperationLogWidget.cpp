@@ -5,6 +5,7 @@
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -13,14 +14,17 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTextCursor>
+#include <QTextOption>
 #include <QTextStream>
 #include <QTimer>
 #include <QVariant>
 #include <QVBoxLayout>
 
 OperationLogWidget::OperationLogWidget(QWidget *parent)
-    : QWidget(parent), m_logListWidget(new QListWidget(this)), m_filterEdit(new QLineEdit(this)), m_autoScrollCheckBox(new QCheckBox("自动滚动", this)), m_clearButton(new QPushButton("清空", this)), m_exportButton(new QPushButton("导出", this)), m_maxLogLines(10000), m_autoScrollEnabled(true), m_darkTheme(true)
+    : QWidget(parent), m_logListWidget(new QListWidget(this)), m_detailEdit(new QPlainTextEdit(this)), m_filterEdit(new QLineEdit(this)), m_formatCombo(new QComboBox(this)), m_autoScrollCheckBox(new QCheckBox("自动滚动", this)), m_clearButton(new QPushButton("清空", this)), m_exportButton(new QPushButton("导出", this)), m_maxLogLines(10000), m_autoScrollEnabled(true), m_darkTheme(true)
 {
     setupUI();
     // 高频通信日志先入队，按 100ms 批量刷新，避免逐条插入+滚动反复触发列表布局
@@ -40,11 +44,22 @@ void OperationLogWidget::setupUI()
     mainLayout->setContentsMargins(5, 5, 5, 5);
     mainLayout->setSpacing(5);
 
-    // 第一行：过滤框独占一行
+    // 第一行：过滤框 + 原始数据格式选择
     m_filterEdit->setPlaceholderText("过滤日志...");
     m_filterEdit->setClearButtonEnabled(true);
     connect(m_filterEdit, &QLineEdit::textChanged, this, &OperationLogWidget::onFilterTextChanged);
-    mainLayout->addWidget(m_filterEdit);
+    QHBoxLayout *filterLayout = new QHBoxLayout();
+    filterLayout->setSpacing(5);
+    filterLayout->addWidget(m_filterEdit, 1);
+
+    m_formatCombo->setObjectName(QStringLiteral("logFormatCombo"));
+    m_formatCombo->addItems({QStringLiteral("HEX"), QStringLiteral("ASCII")});
+    m_formatCombo->setToolTip(QStringLiteral("非DLT645原始数据显示格式"));
+    m_formatCombo->setFixedWidth(68);
+    connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &OperationLogWidget::onDisplayFormatChanged);
+    filterLayout->addWidget(m_formatCombo);
+    mainLayout->addLayout(filterLayout);
 
     // 第二行：自动滚动 + 清空 + 导出
     QHBoxLayout *toolBarLayout = new QHBoxLayout();
@@ -68,13 +83,29 @@ void OperationLogWidget::setupUI()
 
     mainLayout->addLayout(toolBarLayout);
 
-    // 日志列表
+    // 日志列表（单行紧凑显示，完整内容通过悬停提示和下方详情区查看）
     m_logListWidget->setObjectName(QStringLiteral("operationLogListWidget"));
-    m_logListWidget->setSelectionMode(QAbstractItemView::NoSelection);
+    m_logListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     m_logListWidget->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     // 条目均为单行等高文本：启用统一行高后，列表满 1 万条时每次追加+滚动不再触发全量布局
     m_logListWidget->setUniformItemSizes(true);
-    mainLayout->addWidget(m_logListWidget);
+    connect(m_logListWidget, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *current, QListWidgetItem *)
+            {
+                updateDetailForItem(current);
+            });
+    mainLayout->addWidget(m_logListWidget, 1);
+
+    // 完整内容详情区
+    m_detailEdit->setObjectName(QStringLiteral("operationLogDetailEdit"));
+    m_detailEdit->setReadOnly(true);
+    m_detailEdit->setUndoRedoEnabled(false);
+    m_detailEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_detailEdit->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    m_detailEdit->setPlaceholderText(QStringLiteral("点击日志查看完整内容"));
+    m_detailEdit->setMinimumHeight(64);
+    m_detailEdit->setMaximumHeight(110);
+    mainLayout->addWidget(m_detailEdit);
 }
 
 void OperationLogWidget::addLogEntry(const LogEntry &entry)
@@ -107,6 +138,10 @@ void OperationLogWidget::flushPendingEntries()
     while (m_logListWidget->count() > m_maxLogLines)
     {
         delete m_logListWidget->takeItem(0);
+    }
+    if (!m_logListWidget->currentItem())
+    {
+        updateDetailForItem(nullptr);
     }
     m_logListWidget->setUpdatesEnabled(true);
 
@@ -152,6 +187,19 @@ void OperationLogWidget::clearLogs()
     m_flushTimer->stop();
     m_pendingEntries.clear();
     m_logListWidget->clear();
+    updateDetailForItem(nullptr);
+}
+
+void OperationLogWidget::updateDetailForItem(QListWidgetItem *item)
+{
+    if (!item)
+    {
+        m_detailEdit->clear();
+        return;
+    }
+
+    m_detailEdit->setPlainText(item->text());
+    m_detailEdit->moveCursor(QTextCursor::Start);
 }
 
 void OperationLogWidget::setMaxLogLines(int maxLines)
@@ -197,7 +245,7 @@ void OperationLogWidget::onExportClicked()
             QString line = QString("[%1] [%2] %3")
                                .arg(entry.timestamp.toString("HH:mm:ss"))
                                .arg(getLevelIcon(entry.level))
-                               .arg(entry.message);
+                               .arg(formatEntryMessage(entry));
 
             out << line << "\n";
         }
@@ -210,17 +258,13 @@ void OperationLogWidget::onFilterTextChanged(const QString &text)
 {
     flushPendingEntries();
 
-    QString filterText = text.toLower();
+    const QString filterText = text.trimmed();
 
     for (int i = 0; i < m_logListWidget->count(); ++i)
     {
         QListWidgetItem *item = m_logListWidget->item(i);
-        LogEntry entry = item->data(Qt::UserRole).value<LogEntry>();
-
-        bool match = filterText.isEmpty() ||
-                     entry.message.toLower().contains(filterText) ||
-                     entry.category.toLower().contains(filterText);
-
+        const bool match = filterText.isEmpty() ||
+                           item->text().contains(filterText, Qt::CaseInsensitive);
         item->setHidden(!match);
     }
 }
@@ -230,18 +274,70 @@ void OperationLogWidget::onAutoScrollToggled(bool checked)
     m_autoScrollEnabled = checked;
 }
 
-void OperationLogWidget::addLogItem(const LogEntry &entry)
+void OperationLogWidget::onDisplayFormatChanged(int index)
 {
-    QString color = getLevelColor(entry.level);
+    m_asciiFormat = (index == 1);
+    refreshItemTexts();
+}
 
+void OperationLogWidget::refreshItemTexts()
+{
+    for (int i = 0; i < m_logListWidget->count(); ++i)
+    {
+        QListWidgetItem *item = m_logListWidget->item(i);
+        const LogEntry entry = item->data(Qt::UserRole).value<LogEntry>();
+        const QString text = formatEntryText(entry);
+        item->setText(text);
+        item->setToolTip(text);
+    }
+    updateDetailForItem(m_logListWidget->currentItem());
+}
+
+QString OperationLogWidget::formatEntryText(const LogEntry &entry) const
+{
     QString text = QString("[%1] [%2] %3")
                        .arg(entry.timestamp.toString(QStringLiteral("HH:mm:ss")))
                        .arg(entry.category)
-                       .arg(entry.message);
+                       .arg(formatEntryMessage(entry));
     text.replace(QChar('\n'), QChar(' '));
+    return text;
+}
+
+QString OperationLogWidget::formatEntryMessage(const LogEntry &entry) const
+{
+    if (entry.rawData.isEmpty())
+    {
+        return entry.message;
+    }
+
+    return QStringLiteral("%1: %2").arg(entry.message, formatRawData(entry.rawData));
+}
+
+QString OperationLogWidget::formatRawData(const QByteArray &data) const
+{
+    if (!m_asciiFormat)
+    {
+        return QString::fromLatin1(data.toHex(' ').toUpper());
+    }
+
+    QString text;
+    text.reserve(data.size());
+    for (int i = 0; i < data.size(); ++i)
+    {
+        const quint8 byte = static_cast<quint8>(data.at(i));
+        text.append((byte >= 32 && byte <= 126) ? QChar(byte) : QChar('.'));
+    }
+    return text;
+}
+
+void OperationLogWidget::addLogItem(const LogEntry &entry)
+{
+    const QString color = getLevelColor(entry.level);
+    const QString text = formatEntryText(entry);
 
     QListWidgetItem *item = new QListWidgetItem();
     item->setText(text);
+    item->setToolTip(text);
     item->setData(Qt::UserRole, QVariant::fromValue(entry));
     item->setForeground(QColor(color));
 

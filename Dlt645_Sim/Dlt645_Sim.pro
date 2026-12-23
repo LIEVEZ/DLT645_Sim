@@ -62,6 +62,7 @@ SOURCES += \
     Source/Models/MeterModelQueries.cpp \
     Source/ViewModels/MainWindowViewModel.cpp \
     Source/Services/ProtocolParser.cpp \
+    Source/Services/RateScheduleFrameBuilder.cpp \
     Source/Services/MeterDataStore.cpp \
     Source/Services/ConfigurationSerializer.cpp \
     Source/Services/TermCatalogService.cpp \
@@ -87,7 +88,8 @@ SOURCES += \
     Source/Views/Dialogs/MeterPasswordDialog.cpp \
     Source/Views/Dialogs/FrameParseDialog.cpp \
     Source/Views/Dialogs/DataItemManualDialog.cpp \
-    Source/Views/Dialogs/QueryFrameDialog.cpp
+    Source/Views/Dialogs/QueryFrameDialog.cpp \
+    Source/Views/Dialogs/RateScheduleConfigDialog.cpp
 
 # 头文件
 HEADERS += \
@@ -129,6 +131,7 @@ HEADERS += \
     Source/Models/MeterModelPrivateRuntime.h \
     Source/ViewModels/MainWindowViewModel.h \
     Source/Services/ProtocolParser.h \
+    Source/Services/RateScheduleFrameBuilder.h \
     Source/Services/MeterDataStore.h \
     Source/Services/ConfigurationSerializer.h \
     Source/Services/TermCatalogService.h \
@@ -154,7 +157,8 @@ HEADERS += \
     Source/Views/Dialogs/MeterPasswordDialog.h \
     Source/Views/Dialogs/FrameParseDialog.h \
     Source/Views/Dialogs/DataItemManualDialog.h \
-    Source/Views/Dialogs/QueryFrameDialog.h
+    Source/Views/Dialogs/QueryFrameDialog.h \
+    Source/Views/Dialogs/RateScheduleConfigDialog.h
 
 # UI文件
 FORMS += \

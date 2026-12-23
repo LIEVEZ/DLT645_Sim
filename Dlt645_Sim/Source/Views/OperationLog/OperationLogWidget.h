@@ -1,6 +1,7 @@
 #ifndef OPERATIONLOGWIDGET_H
 #define OPERATIONLOGWIDGET_H
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QList>
 #include <QMetaType>
@@ -8,8 +9,11 @@
 #include <QWidget>
 
 class QCheckBox;
+class QComboBox;
 class QLineEdit;
 class QListWidget;
+class QListWidgetItem;
+class QPlainTextEdit;
 class QPushButton;
 class QTimer;
 namespace ui { struct ThemePalette; }
@@ -35,6 +39,7 @@ struct LogEntry
     OperationLogLevel level;
     QString category;
     QString message;
+    QByteArray rawData; // 非 DLT645 原始字节，按 HEX/ASCII 显示格式格式化
 
     LogEntry() = default;
     LogEntry(const QDateTime &ts, OperationLogLevel lvl, const QString &cat, const QString &msg)
@@ -132,18 +137,26 @@ private slots:
     void onExportClicked();
     void onFilterTextChanged(const QString &text);
     void onAutoScrollToggled(bool checked);
+    void onDisplayFormatChanged(int index);
     void flushPendingEntries();
 
 private:
     void setupUI();
     void addLogItem(const LogEntry &entry);
+    void updateDetailForItem(QListWidgetItem *item);
+    void refreshItemTexts();
+    QString formatEntryText(const LogEntry &entry) const;
+    QString formatEntryMessage(const LogEntry &entry) const;
+    QString formatRawData(const QByteArray &data) const;
     QString getLevelIcon(OperationLogLevel level) const;
     QString getLevelColor(OperationLogLevel level) const;
     void applyTheme();          // 按当前主题重新着色所有条目
     void recolorAllItems();     // 用当前主题重新着色已有日志条目
 
     QListWidget *m_logListWidget;
+    QPlainTextEdit *m_detailEdit;
     QLineEdit *m_filterEdit;
+    QComboBox *m_formatCombo;
     QCheckBox *m_autoScrollCheckBox;
     QPushButton *m_clearButton;
     QPushButton *m_exportButton;
@@ -152,6 +165,7 @@ private:
     int m_maxLogLines;
     bool m_autoScrollEnabled;
     bool m_darkTheme; // 当前主题（决定日志级别色取暗/亮调色板）
+    bool m_asciiFormat = false; // 原始数据显示格式：false=HEX，true=ASCII
 };
 
 #endif // OPERATIONLOGWIDGET_H

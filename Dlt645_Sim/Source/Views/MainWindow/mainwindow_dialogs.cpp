@@ -10,6 +10,7 @@
 #include "Views/Dialogs/MasterQueryDialog.h"
 #include "Views/Dialogs/MeterPasswordDialog.h"
 #include "Views/Dialogs/QueryFrameDialog.h"
+#include "Views/Dialogs/RateScheduleConfigDialog.h"
 #include "Views/DeviceTree/DeviceTreeWidget.h"
 
 #include <QMessageBox>
@@ -283,6 +284,59 @@ void MainWindow::onQueryFrameDialogClosed()
     {
         m_queryFrameDialog->deleteLater();
         m_queryFrameDialog = nullptr;
+    }
+}
+
+void MainWindow::updateRateScheduleConfigDialogState()
+{
+    if (!m_rateScheduleConfigDialog)
+    {
+        return;
+    }
+
+    if (m_currentMeterModel)
+    {
+        m_rateScheduleConfigDialog->setDefaultMeterAddress(m_currentMeterModel->getMeterAddress());
+        m_rateScheduleConfigDialog->setDefaultMeterCredentials(m_currentMeterModel->getPassword(),
+                                                               m_currentMeterModel->getOperatorCode());
+        m_rateScheduleConfigDialog->setIncludePrefixFE(m_currentMeterModel->getIncludePrefixFE());
+    }
+}
+
+void MainWindow::onRateScheduleConfigDialog()
+{
+    if (m_rateScheduleConfigDialog)
+    {
+        m_rateScheduleConfigDialog->show();
+        m_rateScheduleConfigDialog->raise();
+        m_rateScheduleConfigDialog->activateWindow();
+        return;
+    }
+
+    m_rateScheduleConfigDialog = new RateScheduleConfigDialog(this);
+    updateRateScheduleConfigDialogState();
+
+    if (m_viewModel->isDarkTheme())
+    {
+        m_rateScheduleConfigDialog->applyDarkTheme();
+    }
+    else
+    {
+        m_rateScheduleConfigDialog->applyLightTheme();
+    }
+
+    connect(m_rateScheduleConfigDialog, &RateScheduleConfigDialog::dialogClosed,
+            this, &MainWindow::onRateScheduleConfigDialogClosed);
+
+    m_rateScheduleConfigDialog->show();
+}
+
+void MainWindow::onRateScheduleConfigDialogClosed()
+{
+    if (m_rateScheduleConfigDialog)
+    {
+        m_rateScheduleConfigDialog->deleteLater();
+        m_rateScheduleConfigDialog = nullptr;
     }
 }
 

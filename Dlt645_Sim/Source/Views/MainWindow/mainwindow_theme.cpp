@@ -8,6 +8,7 @@
 #include "Views/Dialogs/MasterQueryDialog.h"
 #include "Views/Dialogs/MeterPasswordDialog.h"
 #include "Views/Dialogs/QueryFrameDialog.h"
+#include "Views/Dialogs/RateScheduleConfigDialog.h"
 #include "Views/OperationLog/OperationLogWidget.h"
 
 #include <QAction>
@@ -273,6 +274,16 @@ QString buildStyleSheet(const ui::ThemePalette &p)
             padding: 2px 4px;
         }
 
+        QPlainTextEdit#operationLogDetailEdit {
+            background-color: {{panelBg}};
+            color: {{text}};
+            border: 1px solid {{border}};
+            border-radius: 4px;
+            padding: 4px 6px;
+            selection-background-color: {{accent}};
+            selection-color: {{onAccent}};
+        }
+
         QListWidget::item:selected {
             background-color: {{accent}};
             color: {{onAccent}};
@@ -421,6 +432,10 @@ void MainWindow::onToggleDarkTheme(bool enabled)
         {
             m_queryFrameDialog->applyDarkTheme();
         }
+        if (m_rateScheduleConfigDialog)
+        {
+            m_rateScheduleConfigDialog->applyDarkTheme();
+        }
         if (m_masterQueryDialog)
         {
             m_masterQueryDialog->applyDarkTheme();
@@ -457,6 +472,10 @@ void MainWindow::onToggleLightTheme(bool enabled)
         if (m_queryFrameDialog)
         {
             m_queryFrameDialog->applyLightTheme();
+        }
+        if (m_rateScheduleConfigDialog)
+        {
+            m_rateScheduleConfigDialog->applyLightTheme();
         }
         if (m_masterQueryDialog)
         {

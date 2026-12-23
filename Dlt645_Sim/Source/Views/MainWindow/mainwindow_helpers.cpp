@@ -3,6 +3,7 @@
 #include "Controllers/ConnectionManager.h"
 #include "Controllers/ProtocolController.h"
 #include "Views/DeviceTree/DeviceTreeWidget.h"
+#include "Views/OperationLog/OperationLogWidget.h"
 
 DeviceTreeWidget *MainWindow::deviceTreeWidget() const
 {
@@ -45,6 +46,21 @@ ProtocolController *MainWindow::ensureProtocolController(const QString &connecti
             this, [this, connectionAlias](const QByteArray &data)
             {
                 onRawDataSent(connectionAlias, data);
+            });
+    connect(controller, &ProtocolController::unrecognizedDataReceived,
+            this, [this, connectionAlias](const QByteArray &data)
+            {
+                if (m_operationLogWidget && !data.isEmpty())
+                {
+                    LogEntry entry(QDateTime::currentDateTime(),
+                                   OperationLogLevel::Communication,
+                                   QStringLiteral("通信"),
+                                   QStringLiteral("[%1] 非DLT645数据(%2字节)")
+                                       .arg(connectionAlias)
+                                       .arg(data.size()));
+                    entry.rawData = data;
+                    m_operationLogWidget->addLogEntry(entry);
+                }
             });
 
     return controller;

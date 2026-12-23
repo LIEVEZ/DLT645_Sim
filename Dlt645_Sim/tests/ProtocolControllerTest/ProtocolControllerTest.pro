@@ -12,6 +12,7 @@ SOURCES += \
     ../../Source/Controllers/SerialController.cpp \
     ../../Source/Controllers/TcpController.cpp \
     ../../Source/Services/ProtocolParser.cpp \
+    ../../Source/Services/RateScheduleFrameBuilder.cpp \
     ../../Source/Models/CategoryCatalog.cpp \
     ../../Source/Models/DataItem.cpp \
     ../../Source/Models/StatusWordBitCatalog.cpp \
@@ -30,6 +31,7 @@ HEADERS += \
     ../../Source/Controllers/SerialController.h \
     ../../Source/Controllers/TcpController.h \
     ../../Source/Services/ProtocolParser.h \
+    ../../Source/Services/RateScheduleFrameBuilder.h \
     ../../Source/Models/MeterModel.h \
     ../../Source/Models/CategoryCatalog.h \
     ../../Source/Models/DataItem.h \

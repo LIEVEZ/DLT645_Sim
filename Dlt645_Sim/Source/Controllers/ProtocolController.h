@@ -120,6 +120,12 @@ signals:
     void rawDataReceived(const QByteArray &data);
 
     /**
+     * @brief 非 DLT645 协议数据信号（无法识别或校验失败而被丢弃的原始字节）
+     * @param data 被丢弃的原始字节
+     */
+    void unrecognizedDataReceived(const QByteArray &data);
+
+    /**
      * @brief 原始数据发送信号（包含前导码）
      * @param data 发送的原始数据
      */
@@ -142,7 +148,9 @@ private:
     void processWriteAuthStatusRequest(const ProtocolFrame &frame, MeterModel *meterModel);
     void processRemoteControlRequest(const ProtocolFrame &frame, MeterModel *meterModel);
     void sendResponse(const ProtocolFrame &response, MeterModel *meterModel = nullptr);
-    bool tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArray &rawFrame);
+    bool tryTakeNextReceivedFrame(ProtocolFrame &frame, QByteArray &rawFrame, QByteArray &discardedBytes);
+    void appendUnrecognizedData(const QByteArray &data);
+    void flushUnrecognizedData();
     bool shouldRespondToAddress(const QByteArray &addressBytes) const;
     MeterModel *meterModelForAddress(const QByteArray &addressBytes) const;
     bool hasActiveTransport() const;
@@ -169,9 +177,11 @@ private:
     QElapsedTimer m_clock;
     qint64 m_lastQueueDropWarningMs = -1000;
     QTimer *m_responseTimer;
+    QTimer *m_unrecognizedFlushTimer;
     QQueue<PendingResponse> m_pendingResponses;
     QMap<QString, MeterModel *> m_meterModelsByAddress;
     QByteArray m_receiveBuffer;
+    QByteArray m_unrecognizedBuffer;
 };
 
 #endif // PROTOCOLCONTROLLER_H
