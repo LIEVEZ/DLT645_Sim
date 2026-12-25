@@ -86,9 +86,9 @@ public:
     /**
      * @brief 删除电表节点
      * @param connectionAlias 连接别名
-     * @param meterAlias 电表别名
+     * @param meterAddress 电表通信地址（别名可重复，不能作为唯一标识）
      */
-    void deleteMeter(const QString &connectionAlias, const QString &meterAlias);
+    void deleteMeter(const QString &connectionAlias, const QString &meterAddress);
 
     /**
      * @brief 设置连接状态
@@ -149,8 +149,8 @@ public:
     QStringList connectedPortsExcept(const QString &connectionAlias) const;
     QList<MeterInfo> allMeterInfos() const;
     QList<MeterInfo> meterInfosForConnection(const QString &connectionAlias) const;
-    MeterInfo meterInfo(const QString &connectionAlias, const QString &meterAlias) const;
-    bool updateMeterEventRecordPresent(const QString &connectionAlias, const QString &meterAlias, bool eventRecordPresent);
+    MeterInfo meterInfo(const QString &connectionAlias, const QString &meterAddress) const;
+    bool updateMeterEventRecordPresent(const QString &connectionAlias, const QString &meterAddress, bool eventRecordPresent);
 
     /**
      * @brief 更新设备树中的电表通信地址
@@ -257,16 +257,16 @@ signals:
     /**
      * @brief 删除电表信号
      * @param connectionAlias 连接别名
-     * @param meterAlias 电表别名
+     * @param meterAddress 电表通信地址
      */
-    void deleteMeterRequested(const QString &connectionAlias, const QString &meterAlias);
+    void deleteMeterRequested(const QString &connectionAlias, const QString &meterAddress);
 
     /**
      * @brief 事件记录设置信号
      * @param connectionAlias 连接别名
-     * @param meterAlias 电表别名
+     * @param meterAddress 电表通信地址
      */
-    void eventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAlias);
+    void eventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAddress);
 
     /**
      * @brief 读取数据项信号
@@ -319,7 +319,7 @@ private:
     void updateConnectionStatusIcon(QTreeWidgetItem *connectionItem, bool connected);
     void updateConnectionMeterCount(QTreeWidgetItem *connectionItem);
     QTreeWidgetItem *findConnectionItem(const QString &connectionAlias) const;
-    QTreeWidgetItem *findMeterItem(const QString &connectionAlias, const QString &meterAlias) const;
+    QTreeWidgetItem *findMeterItemByAddress(const QString &connectionAlias, const QString &meterAddress) const;
 
     QTreeWidget *m_treeWidget;
     QLineEdit *m_filterEdit;

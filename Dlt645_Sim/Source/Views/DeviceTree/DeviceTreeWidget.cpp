@@ -226,7 +226,8 @@ bool DeviceTreeWidget::addMeter(const QString &connectionAlias, const MeterInfo 
     createDataCategoryNodes(meterItem);
     updateConnectionMeterCount(connectionItem);
 
-    meterItem->setExpanded(true);
+    // 新建电表默认折叠，连接节点保持展开以便看到新电表
+    meterItem->setExpanded(false);
     return true;
 }
 void DeviceTreeWidget::clearTree()
@@ -278,27 +279,23 @@ void DeviceTreeWidget::deleteConnection(const QString &connectionAlias)
     }
 }
 
-void DeviceTreeWidget::deleteMeter(const QString &connectionAlias, const QString &meterAlias)
+void DeviceTreeWidget::deleteMeter(const QString &connectionAlias, const QString &meterAddress)
 {
-    LOG_INFO(QString("deleteMeter: connectionAlias='%1', meterAlias='%2'")
+    LOG_INFO(QString("deleteMeter: connectionAlias='%1', meterAddress='%2'")
                  .arg(connectionAlias)
-                 .arg(meterAlias));
+                 .arg(meterAddress));
 
     QTreeWidgetItem *connectionItem = findConnectionItem(connectionAlias);
     if (connectionItem)
     {
-        for (int i = 0; i < connectionItem->childCount(); ++i)
+        // 按通信地址匹配：别名不唯一（新建对话框默认别名相同），按别名会误删前面的电表
+        QTreeWidgetItem *meterItem = findMeterItemByAddress(connectionAlias, meterAddress);
+        if (meterItem)
         {
-            QTreeWidgetItem *meterItem = connectionItem->child(i);
-            // 比较存储在 UserRole 中的别名，而不是文本
-            if (meterItem && meterItem->data(0, Qt::UserRole).toString() == meterAlias)
-            {
-                LOG_INFO(QString("deleteMeter: Found meter item, deleting..."));
-                connectionItem->removeChild(meterItem);
-                delete meterItem;
-                updateConnectionMeterCount(connectionItem);
-                break;
-            }
+            LOG_INFO(QString("deleteMeter: Found meter item, deleting..."));
+            connectionItem->removeChild(meterItem);
+            delete meterItem;
+            updateConnectionMeterCount(connectionItem);
         }
     }
     else
@@ -495,14 +492,14 @@ QList<MeterInfo> DeviceTreeWidget::meterInfosForConnection(const QString &connec
     return meters;
 }
 
-MeterInfo DeviceTreeWidget::meterInfo(const QString &connectionAlias, const QString &meterAlias) const
+MeterInfo DeviceTreeWidget::meterInfo(const QString &connectionAlias, const QString &meterAddress) const
 {
-    return meterInfoFromItem(findMeterItem(connectionAlias, meterAlias));
+    return meterInfoFromItem(findMeterItemByAddress(connectionAlias, meterAddress));
 }
 
-bool DeviceTreeWidget::updateMeterEventRecordPresent(const QString &connectionAlias, const QString &meterAlias, bool eventRecordPresent)
+bool DeviceTreeWidget::updateMeterEventRecordPresent(const QString &connectionAlias, const QString &meterAddress, bool eventRecordPresent)
 {
-    QTreeWidgetItem *meterItem = findMeterItem(connectionAlias, meterAlias);
+    QTreeWidgetItem *meterItem = findMeterItemByAddress(connectionAlias, meterAddress);
     if (!meterItem)
     {
         return false;
@@ -1070,14 +1067,15 @@ void DeviceTreeWidget::onCustomContextMenuRequested(const QPoint &pos)
         case ItemType::Meter:
         {
             QString meterAlias = item->data(0, Qt::UserRole).toString();
+            QString meterAddress = item->data(0, Qt::UserRole + 2).toString();
             QString connectionAlias = item->parent() ? item->parent()->data(0, Qt::UserRole).toString() : QString();
             m_contextMenu->addAction(QIcon(":/icons/read.svg"), "读取所有数据", [this, meterAlias]()
                                      { emit readAllDataRequested(meterAlias); });
             m_contextMenu->addAction(QIcon(":/icons/write.svg"), "批量设置", [this, meterAlias]()
                                      { emit batchSetDataRequested(meterAlias); });
-            m_contextMenu->addAction(QIcon(":/icons/collapse.svg"), QStringLiteral("收起全部分类"), [this, connectionAlias, meterAlias]()
+            m_contextMenu->addAction(QIcon(":/icons/collapse.svg"), QStringLiteral("收起全部分类"), [this, connectionAlias, meterAddress]()
                                      {
-                                         QTreeWidgetItem *meterItem = findMeterItem(connectionAlias, meterAlias);
+                                         QTreeWidgetItem *meterItem = findMeterItemByAddress(connectionAlias, meterAddress);
                                          if (!meterItem)
                                          {
                                              return;
@@ -1088,15 +1086,11 @@ void DeviceTreeWidget::onCustomContextMenuRequested(const QPoint &pos)
                                          }
                                      });
             m_contextMenu->addSeparator();
-            m_contextMenu->addAction(QIcon(":/icons/settings.svg"), "事件记录设置", [this, meterAlias]()
-                                     {
-                                        QString connectionAlias = getSelectedConnectionAlias();
-                                        emit eventRecordSettingsRequested(connectionAlias, meterAlias); });
+            m_contextMenu->addAction(QIcon(":/icons/settings.svg"), "事件记录设置", [this, connectionAlias, meterAddress]()
+                                     { emit eventRecordSettingsRequested(connectionAlias, meterAddress); });
             m_contextMenu->addSeparator();
-            m_contextMenu->addAction(QIcon(":/icons/delete.svg"), "删除电表", [this, meterAlias]()
-                                     {
-                                        QString connectionAlias = getSelectedConnectionAlias();
-                                        emit deleteMeterRequested(connectionAlias, meterAlias); });
+            m_contextMenu->addAction(QIcon(":/icons/delete.svg"), "删除电表", [this, connectionAlias, meterAddress]()
+                                     { emit deleteMeterRequested(connectionAlias, meterAddress); });
             break;
         }
 
@@ -1284,7 +1278,7 @@ QTreeWidgetItem *DeviceTreeWidget::findConnectionItem(const QString &connectionA
     return nullptr;
 }
 
-QTreeWidgetItem *DeviceTreeWidget::findMeterItem(const QString &connectionAlias, const QString &meterAlias) const
+QTreeWidgetItem *DeviceTreeWidget::findMeterItemByAddress(const QString &connectionAlias, const QString &meterAddress) const
 {
     QTreeWidgetItem *connectionItem = findConnectionItem(connectionAlias);
     if (!connectionItem)
@@ -1297,13 +1291,10 @@ QTreeWidgetItem *DeviceTreeWidget::findMeterItem(const QString &connectionAlias,
         QTreeWidgetItem *child = connectionItem->child(i);
         ItemType itemType = static_cast<ItemType>(child->data(0, Qt::UserRole + 1).toInt());
 
-        if (itemType == ItemType::Meter)
+        if (itemType == ItemType::Meter &&
+            child->data(0, Qt::UserRole + 2).toString() == meterAddress)
         {
-            QString alias = child->data(0, Qt::UserRole).toString();
-            if (alias == meterAlias)
-            {
-                return child;
-            }
+            return child;
         }
     }
 

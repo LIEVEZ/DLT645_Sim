@@ -226,7 +226,7 @@ QStringList MainWindow::collectMeterAddressesForConnection(const QString &connec
     return addresses;
 }
 
-MeterInfo MainWindow::findMeterInfo(const QString &connectionAlias, const QString &meterAlias) const
+MeterInfo MainWindow::findMeterInfo(const QString &connectionAlias, const QString &meterAddress) const
 {
     MeterInfo meterInfo;
     DeviceTreeWidget *deviceTree = deviceTreeWidget();
@@ -235,7 +235,7 @@ MeterInfo MainWindow::findMeterInfo(const QString &connectionAlias, const QStrin
         return meterInfo;
     }
 
-    return deviceTree->meterInfo(connectionAlias, meterAlias);
+    return deviceTree->meterInfo(connectionAlias, meterAddress);
 }
 
 void MainWindow::removeMeterModel(const QString &address)
@@ -519,7 +519,7 @@ void MainWindow::onDeleteAllMetersRequested(const QString &connectionAlias)
     const QString currentMeterAddress = m_viewModel->currentMeterAddress();
     for (const MeterInfo &meterInfo : metersToDelete)
     {
-        deviceTree->deleteMeter(connectionAlias, meterInfo.alias);
+        deviceTree->deleteMeter(connectionAlias, meterInfo.address);
 
         if (!meterInfo.address.isEmpty())
         {
@@ -539,31 +539,39 @@ void MainWindow::onDeleteAllMetersRequested(const QString &connectionAlias)
                  .arg(metersToDelete.size()));
 }
 
-void MainWindow::onDeleteMeterRequested(const QString &connectionAlias, const QString &meterAlias)
+void MainWindow::onDeleteMeterRequested(const QString &connectionAlias, const QString &meterAddress)
 {
+    DeviceTreeWidget *deviceTree = deviceTreeWidget();
+    if (!deviceTree)
+    {
+        return;
+    }
+
+    // 别名可能重复，确认框里带上地址区分具体电表
+    QString meterAlias = meterAddress;
+    const QList<MeterInfo> meters = deviceTree->meterInfosForConnection(connectionAlias);
+    for (const MeterInfo &meterInfo : meters)
+    {
+        if (meterInfo.address == meterAddress)
+        {
+            meterAlias = meterInfo.alias;
+            break;
+        }
+    }
+
     QMessageBox::StandardButton reply = QMessageBox::question(
         this,
         QStringLiteral("确认删除"),
-        QStringLiteral("确定要删除电表 \"%1\" 吗？").arg(meterAlias),
+        QStringLiteral("确定要删除电表 \"%1 [%2]\" 吗？").arg(meterAlias, meterAddress),
         QMessageBox::Yes | QMessageBox::No);
 
     if (reply == QMessageBox::Yes)
     {
-        const MeterInfo meterInfo = findMeterInfo(connectionAlias, meterAlias);
+        deviceTree->deleteMeter(connectionAlias, meterAddress);
+        refreshMeterPresence();
+        removeMeterModel(meterAddress);
 
-        DeviceTreeWidget *deviceTree = deviceTreeWidget();
-        if (deviceTree)
-        {
-            deviceTree->deleteMeter(connectionAlias, meterAlias);
-            refreshMeterPresence();
-        }
-
-        if (!meterInfo.address.isEmpty())
-        {
-            removeMeterModel(meterInfo.address);
-        }
-
-        LOG_INFO(QString("Meter deleted: %1").arg(meterAlias));
+        LOG_INFO(QString("Meter deleted: %1 [%2]").arg(meterAlias, meterAddress));
     }
 }
 
@@ -647,9 +655,60 @@ void MainWindow::onNewMeterRequested(const QString &connectionAlias)
     }
 }
 
-void MainWindow::onEventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAlias)
+void MainWindow::onRandomizeAllMetersRequested()
 {
-    MeterInfo meterInfo = findMeterInfo(connectionAlias, meterAlias);
+    DeviceTreeWidget *deviceTree = deviceTreeWidget();
+    const QString connectionAlias = m_viewModel->currentConnectionAlias();
+    if (!deviceTree || connectionAlias.isEmpty())
+    {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先在设备树中选择连接节点"));
+        return;
+    }
+
+    const QList<MeterInfo> meters = deviceTree->meterInfosForConnection(connectionAlias);
+    if (meters.isEmpty())
+    {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("该连接下没有电表"));
+        return;
+    }
+
+    const QMessageBox::StandardButton reply = QMessageBox::question(
+        this,
+        QStringLiteral("确认随机化"),
+        QStringLiteral("确定要随机化连接 \"%1\" 下全部 %2 个电表的全部数据吗？").arg(connectionAlias).arg(meters.size()),
+        QMessageBox::Yes | QMessageBox::No);
+    if (reply != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    int randomizedCount = 0;
+    for (const MeterInfo &meterInfo : meters)
+    {
+        if (meterInfo.address.isEmpty())
+        {
+            continue;
+        }
+
+        // 未选中过的电表可能还没有模型，按需创建以保证连接下每个电表都被随机化
+        MeterModel *meterModel = createMeterModel(connectionAlias, meterInfo);
+        if (!meterModel)
+        {
+            continue;
+        }
+
+        meterModel->randomizeData();
+        ++randomizedCount;
+    }
+
+    LOG_INFO(QString("Randomized all meters under connection: %1, count=%2")
+                 .arg(connectionAlias)
+                 .arg(randomizedCount));
+}
+
+void MainWindow::onEventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAddress)
+{
+    MeterInfo meterInfo = findMeterInfo(connectionAlias, meterAddress);
     if (meterInfo.address.isEmpty())
     {
         QMessageBox::warning(this, "错误", "未找到电表信息");
@@ -687,7 +746,7 @@ void MainWindow::onEventRecordSettingsRequested(const QString &connectionAlias, 
     DeviceTreeWidget *deviceTree = deviceTreeWidget();
     if (deviceTree)
     {
-        deviceTree->updateMeterEventRecordPresent(connectionAlias, meterAlias, meterModel->getEventRecordPresent());
+        deviceTree->updateMeterEventRecordPresent(connectionAlias, meterAddress, meterModel->getEventRecordPresent());
     }
 
     if (m_currentMeterModel == meterModel && m_dataTableWidget)

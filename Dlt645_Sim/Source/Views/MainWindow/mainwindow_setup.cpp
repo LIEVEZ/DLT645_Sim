@@ -196,6 +196,12 @@ void MainWindow::setupConnections()
         connect(deviceTree, &DeviceTreeWidget::eventRecordSettingsRequested,
                 this, &MainWindow::onEventRecordSettingsRequested);
     }
+
+    if (m_dataTableWidget)
+    {
+        connect(m_dataTableWidget, &DataTableWidget::randomizeAllMetersRequested,
+                this, &MainWindow::onRandomizeAllMetersRequested);
+    }
 }
 
 void MainWindow::setupMenuBar()

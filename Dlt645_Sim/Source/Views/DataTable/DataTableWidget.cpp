@@ -1660,6 +1660,15 @@ void DataTableWidget::setupUI()
     connect(m_randomizeCurrentButton, &QPushButton::clicked, this, &DataTableWidget::onRandomizeCurrentClicked);
     toolBarLayout->addWidget(m_randomizeCurrentButton);
 
+    // 随机化当前连接下所有电表的全部数据，实际处理在 MainWindow
+    QPushButton *randomizeAllMetersButton = new QPushButton("随机化全部电表", this);
+    randomizeAllMetersButton->setIcon(QIcon(QStringLiteral(":/icons/randomize.svg")));
+    randomizeAllMetersButton->setStyleSheet(QStringLiteral("padding-left: 6px; padding-right: 6px;"));
+    randomizeAllMetersButton->setMinimumWidth(150);
+    randomizeAllMetersButton->setToolTip(QStringLiteral("随机化当前连接下所有电表的全部数据"));
+    connect(randomizeAllMetersButton, &QPushButton::clicked, this, &DataTableWidget::randomizeAllMetersRequested);
+    toolBarLayout->addWidget(randomizeAllMetersButton);
+
     // 创建导出按钮
     m_exportButton = new QPushButton("导出", this);
     m_exportButton->setIcon(QIcon(QStringLiteral(":/icons/export.svg")));

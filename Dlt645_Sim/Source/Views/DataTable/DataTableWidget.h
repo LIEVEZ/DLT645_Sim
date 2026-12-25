@@ -145,6 +145,11 @@ signals:
      */
     void notification(const QString &message, int type);
 
+    /**
+     * @brief 请求随机化当前连接下所有电表的全部数据
+     */
+    void randomizeAllMetersRequested();
+
 private slots:
     void onItemClicked(QTableWidgetItem *item);
     void onItemDoubleClicked(QTableWidgetItem *item);

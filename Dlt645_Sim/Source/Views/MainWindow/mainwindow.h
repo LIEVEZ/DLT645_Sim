@@ -94,8 +94,9 @@ private slots:
     void onNewMeterRequested(const QString &connectionAlias);
     void onBatchNewMeterDialog();
     void onBatchNewMeterRequested(const QString &connectionAlias);
-    void onDeleteMeterRequested(const QString &connectionAlias, const QString &meterAlias);
-    void onEventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAlias);
+    void onDeleteMeterRequested(const QString &connectionAlias, const QString &meterAddress);
+    void onEventRecordSettingsRequested(const QString &connectionAlias, const QString &meterAddress);
+    void onRandomizeAllMetersRequested();
     void onToggleDarkTheme(bool enabled);
     void onToggleLightTheme(bool enabled);
 
@@ -118,7 +119,7 @@ private:
     DeviceTreeWidget *deviceTreeWidget() const;
     QStringList collectMeterAddresses() const;
     QStringList collectMeterAddressesForConnection(const QString &connectionAlias) const;
-    MeterInfo findMeterInfo(const QString &connectionAlias, const QString &meterAlias) const;
+    MeterInfo findMeterInfo(const QString &connectionAlias, const QString &meterAddress) const;
     void removeMeterModel(const QString &address);
     void clearMeterModels(const QStringList &addresses);
     MeterModel *createMeterModel(const QString &connectionAlias, const MeterInfo &meterInfo);
